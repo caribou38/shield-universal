@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="Licencia: MIT" src="https://img.shields.io/badge/license-MIT-2367ff?style=flat-square"></a>
   <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-16c9f5?style=flat-square">
   <img alt="Cero dependencias" src="https://img.shields.io/badge/dependencies-0-0b0e0d?style=flat-square">
-  <img alt="Pruebas: 42 superadas" src="https://img.shields.io/badge/tests-42%20passing-2ea043?style=flat-square">
+  <img alt="Pruebas: 44 superadas" src="https://img.shields.io/badge/tests-44%20passing-2ea043?style=flat-square">
   <img alt="Plataformas: 7" src="https://img.shields.io/badge/platforms-7-ff5c35?style=flat-square">
 </p>
 
@@ -82,7 +82,7 @@ Sin `--i-own-this-code`, `protect` se niega a ejecutarse. La salida es siempre u
 | **Android** | `build.gradle`, `AndroidManifest.xml` (proyectos anidados incluidos) | Señuelos Kotlin, `ShieldEnvironment.kt`, reglas R8/ProGuard | R8 / ProGuard en Gradle | Preparación |
 | **iOS / macOS** | `*.xcodeproj`, `Package.swift` | Señuelos Swift, `ShieldEnvironment.swift`, limpieza de dSYM | Stripping de Xcode, dSYM privados | Preparación |
 | **.NET** | `*.csproj`, `*.sln` | Señuelos C#, `ShieldEnvironment.cs`, punto de partida `confuserex2.crproj` | ConfuserEx2 sobre el ensamblado publicado | Preparación |
-| **Nativo** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++: cabeceras señuelo + extracto de descifrado. Rust/Go: señuelos, constante de identidad y snippets separados | O-LLVM / Tigress o stripping de la cadena | C/C++ preparación · **Rust/Go parcial**: `protect` no genera un runtime automático para ellos |
+| **Nativo** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++: cabeceras señuelo + extracto de descifrado. Rust/Go: señuelos, constante de identidad, snippets separados y runtime de señales de entorno | O-LLVM / Tigress o stripping de la cadena | C/C++ preparación · **Rust/Go**: solo ayudas de señal — ninguna garantía frente a un analista determinado |
 | **Instaladores** | `*.iss`, `*.wixproj` | Copia preparada, señuelos, ayudas e informe de integración | Firma de tu MSI / DMG / deb / rpm | Preparación |
 
 > [!NOTE]

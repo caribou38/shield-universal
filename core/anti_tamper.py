@@ -123,6 +123,49 @@ namespace shield {
 inline std::vector<std::string> environmentSignals() { return {}; }
 }
 ''',
+    "rust": r'''// Optional environment signals only: not proof of an attack, no auto-action.
+#[allow(dead_code, unused_mut)]
+pub fn shield_environment_signals() -> Vec<&'static str> {
+    let mut signals: Vec<&'static str> = Vec::new();
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+            for line in status.lines() {
+                if let Some(value) = line.strip_prefix("TracerPid:") {
+                    if value.trim() != "0" {
+                        signals.push("debugger");
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    signals
+}
+''',
+    "go": r'''package shieldartifacts
+
+import (
+	"os"
+	"strings"
+)
+
+// EnvironmentSignals returns optional heuristics only: not proof of an attack.
+func EnvironmentSignals() []string {
+	var signals []string
+	if data, err := os.ReadFile("/proc/self/status"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.HasPrefix(line, "TracerPid:") {
+				if strings.TrimSpace(strings.TrimPrefix(line, "TracerPid:")) != "0" {
+					signals = append(signals, "debugger")
+				}
+				break
+			}
+		}
+	}
+	return signals
+}
+''',
 }
 
 
@@ -134,6 +177,8 @@ def generate_anti_tamper(platform: str, language: str = None) -> str:
     only — no integrity hash is verified anywhere.
     """
     key = "android-java" if platform == "android" and language == "java" else platform
+    if platform == "native" and language in ("rust", "go"):
+        key = language
     if language == "js" and platform in ("web", "electron"):
         key = f"{platform}-js"
         if key not in SNIPPETS:

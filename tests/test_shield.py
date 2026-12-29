@@ -514,6 +514,17 @@ class ShieldTests(unittest.TestCase):
             self.assertFalse(any(f["file"] == "id_helper.ts" for f in findings))
             self.assertTrue(any(f["file"] == "id_rsa" and f["rule"] == "private-file" for f in findings))
 
+    def test_verify_reports_audit_secret_in_config(self):
+        from core.protector import verify_output
+
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root)
+            (output / "shield-report.md").write_text("report")
+            secret = "AIza" + "A" * 24
+            (output / "firebase.json").write_text(json.dumps({"api_key": secret}))
+            failures = verify_output(output)
+            self.assertTrue(any("audit[secret-literal]" in f for f in failures))
+
     def test_decoy_count_zero_is_rejected(self):
         from core.decoys import generate_decoys
 

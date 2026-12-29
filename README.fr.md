@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="Licence : MIT" src="https://img.shields.io/badge/license-MIT-2367ff?style=flat-square"></a>
   <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-16c9f5?style=flat-square">
   <img alt="Zéro dépendance" src="https://img.shields.io/badge/dependencies-0-0b0e0d?style=flat-square">
-  <img alt="Tests : 42 réussis" src="https://img.shields.io/badge/tests-42%20passing-2ea043?style=flat-square">
+  <img alt="Tests : 44 réussis" src="https://img.shields.io/badge/tests-44%20passing-2ea043?style=flat-square">
   <img alt="Plateformes : 7" src="https://img.shields.io/badge/platforms-7-ff5c35?style=flat-square">
 </p>
 
@@ -82,7 +82,7 @@ Sans `--i-own-this-code`, `protect` refuse de s'exécuter. La sortie est toujour
 | **Android** | `build.gradle`, `AndroidManifest.xml` (projets imbriqués inclus) | Leurres Kotlin, `ShieldEnvironment.kt`, règles R8/ProGuard | R8 / ProGuard dans Gradle | Préparation |
 | **iOS / macOS** | `*.xcodeproj`, `Package.swift` | Leurres Swift, `ShieldEnvironment.swift`, nettoyage des dSYM | Stripping Xcode, dSYM privés | Préparation |
 | **.NET** | `*.csproj`, `*.sln` | Leurres C#, `ShieldEnvironment.cs`, point de départ `confuserex2.crproj` | ConfuserEx2 sur l'assembly publiée | Préparation |
-| **Natif** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++ : en-têtes de leurres + extrait de déchiffrement. Rust/Go : leurres, constante d'identité et snippets séparés | O-LLVM / Tigress ou stripping de la chaîne | C/C++ préparation · **Rust/Go partiel** : `protect` ne génère pas de runtime automatique pour eux |
+| **Natif** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++ : en-têtes de leurres + extrait de déchiffrement. Rust/Go : leurres, constante d'identité, snippets séparés et runtime de signaux d'environnement | O-LLVM / Tigress ou stripping de la chaîne | C/C++ préparation · **Rust/Go** : aides de signal uniquement — aucune garantie face à un analyste déterminé |
 | **Installateurs** | `*.iss`, `*.wixproj` | Copie préparée, leurres, aides et rapport d'intégration | Signature de votre MSI / DMG / deb / rpm | Préparation |
 
 > [!NOTE]

@@ -78,6 +78,8 @@ def protect_project(config: dict, project_root: Path) -> bool:
     language = _detect_project_language(platform, project_root)
     config["language"] = language
     steps = config.get("steps", {})
+    if not config.get("keep_original", True):
+        print("[shield] keep_original=false is ignored: Shield always works on a copy and never edits your sources in place.")
     print(f"[shield] Project: {project_root}\n[shield] Platform: {platform} / {language}\n[shield] Output: {output}")
 
     if output.exists():
@@ -118,11 +120,16 @@ def protect_project(config: dict, project_root: Path) -> bool:
     print(f"[5/7] {len(planted)} honeytoken(s) planted; private manifest outside the output.")
 
     runtime_name = None
-    if language in ("rust", "go"):
-        print("[6/7] No automatic runtime snippet for this native language; see the report.")
-    elif any(steps.get(name, True) for name in ("anti_tamper", "anti_debug", "integrity_check")):
-        runtime_name = f"shield_protection.{EXTENSIONS[language]}"
-        (output / runtime_name).write_text(generate_anti_tamper(platform, language), encoding="utf-8")
+    if any(steps.get(name, True) for name in ("anti_tamper", "anti_debug", "integrity_check")):
+        snippet = generate_anti_tamper(platform, language)
+        if language == "go":
+            runtime_path = output / "shield_artifacts" / "shield_protection.go"
+            runtime_path.parent.mkdir(parents=True, exist_ok=True)
+            runtime_name = "shield_artifacts/shield_protection.go"
+        else:
+            runtime_name = f"shield_protection.{EXTENSIONS[language]}"
+            runtime_path = output / runtime_name
+        runtime_path.write_text(snippet, encoding="utf-8")
         print(f"[6/7] Optional protections written: {runtime_name}")
 
     watermark_id = _apply_watermark(project_root, output, language, config.get("watermark_id")) if steps.get("watermark", True) else None
@@ -427,6 +434,14 @@ def verify_output(output: Path) -> list:
                 failures.append(f"unresolved placeholder: {path.name}")
             if "shieldDec(" in text and not has_shield_strings and "function shieldDec" not in text:
                 failures.append(f"shieldDec used without shield_strings snippet: {rel}")
+    # High-severity audit findings that the structural checks above do not
+    # already cover (secret-shaped literals in source/config files, private
+    # directories). Private files and debug artefacts are reported once above.
+    for finding in audit_copy(output):
+        if finding["severity"] == "high" and finding["rule"] in ("secret-literal", "private-dir"):
+            failures.append(
+                f"audit[{finding['rule']}] {finding['file']}:{finding['line'] or '-'} {finding['message']}"
+            )
     if not (output / "shield-report.md").is_file():
         failures.append("shield report missing")
     return failures

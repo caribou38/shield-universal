@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-2367ff?style=flat-square"></a>
   <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-16c9f5?style=flat-square">
   <img alt="Keine Abhängigkeiten" src="https://img.shields.io/badge/dependencies-0-0b0e0d?style=flat-square">
-  <img alt="Tests: 42 bestanden" src="https://img.shields.io/badge/tests-42%20passing-2ea043?style=flat-square">
+  <img alt="Tests: 44 bestanden" src="https://img.shields.io/badge/tests-44%20passing-2ea043?style=flat-square">
   <img alt="Plattformen: 7" src="https://img.shields.io/badge/platforms-7-ff5c35?style=flat-square">
 </p>
 
@@ -82,7 +82,7 @@ Ohne `--i-own-this-code` verweigert `protect` den Lauf. Die Ausgabe ist immer ei
 | **Android** | `build.gradle`, `AndroidManifest.xml` (auch verschachtelte Projekte) | Kotlin-Decoys, `ShieldEnvironment.kt`, R8/ProGuard-Regeln | R8 / ProGuard in Gradle | Vorbereitung |
 | **iOS / macOS** | `*.xcodeproj`, `Package.swift` | Swift-Decoys, `ShieldEnvironment.swift`, dSYM-Bereinigung | Xcode-Stripping, private dSYM-Dateien | Vorbereitung |
 | **.NET** | `*.csproj`, `*.sln` | C#-Decoys, `ShieldEnvironment.cs`, Startpunkt `confuserex2.crproj` | ConfuserEx2 auf der veröffentlichten Assembly | Vorbereitung |
-| **Nativ** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++: Decoy-Header + Entschlüsselungs-Snippet. Rust/Go: Decoys, Identitätskonstante und separate Snippets | O-LLVM / Tigress oder Stripping der Toolchain | C/C++ Vorbereitung · **Rust/Go teilweise**: `protect` erzeugt dafür keine automatische Runtime |
+| **Nativ** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++: Decoy-Header + Entschlüsselungs-Snippet. Rust/Go: Decoys, Identitätskonstante, separate Snippets und Umgebungssignal-Runtime | O-LLVM / Tigress oder Stripping der Toolchain | C/C++ Vorbereitung · **Rust/Go**: nur Signalhelfer — keine Garantie gegen einen entschlossenen Analysten |
 | **Installer** | `*.iss`, `*.wixproj` | Vorbereitete Kopie, Decoys, Helfer und Integrationsbericht | Signierung deiner MSI / DMG / deb / rpm | Vorbereitung |
 
 > [!NOTE]

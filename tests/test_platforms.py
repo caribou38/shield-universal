@@ -1,7 +1,10 @@
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+from core.anti_tamper import generate_anti_tamper
 from core.protector import protect_project
 
 
@@ -79,7 +82,35 @@ class PlatformGenerationTests(unittest.TestCase):
                           "decoy_count": 2, "honeytoken_count": 1,
                           "steps": {"watermark": False, "string_encryption": False}}
                 self.assertTrue(protect_project(config, project))
-                self.assertTrue((project / "shielded" / "shield_decoys").exists())
+                shielded = project / "shielded"
+                self.assertTrue((shielded / "shield_decoys").exists())
+                if marker == "Cargo.toml":
+                    runtime = shielded / "shield_protection.rs"
+                    self.assertTrue(runtime.exists())
+                    self.assertIn("shield_environment_signals", runtime.read_text(encoding="utf-8"))
+                else:
+                    runtime = shielded / "shield_artifacts" / "shield_protection.go"
+                    self.assertTrue(runtime.exists())
+                    text = runtime.read_text(encoding="utf-8")
+                    self.assertIn("package shieldartifacts", text)
+                    self.assertIn("func EnvironmentSignals()", text)
+
+    def test_rust_runtime_snippet_compiles(self):
+        rustc = shutil.which("rustc")
+        if not rustc:
+            self.skipTest("rustc not available")
+        with tempfile.TemporaryDirectory() as root:
+            src = Path(root) / "main.rs"
+            src.write_text(
+                generate_anti_tamper("native", "rust")
+                + '\nfn main() { println!("{}", shield_environment_signals().len()); }\n',
+                encoding="utf-8",
+            )
+            exe = Path(root) / "prog"
+            compile_run = subprocess.run([rustc, str(src), "-o", str(exe)], capture_output=True, text=True)
+            self.assertEqual(compile_run.returncode, 0, compile_run.stdout + compile_run.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 if __name__ == "__main__":

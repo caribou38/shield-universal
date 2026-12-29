@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2367ff?style=flat-square"></a>
   <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-16c9f5?style=flat-square">
   <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-0b0e0d?style=flat-square">
-  <img alt="Tests: 42 passing" src="https://img.shields.io/badge/tests-42%20passing-2ea043?style=flat-square">
+  <img alt="Tests: 44 passing" src="https://img.shields.io/badge/tests-44%20passing-2ea043?style=flat-square">
   <img alt="Platforms: 7" src="https://img.shields.io/badge/platforms-7-ff5c35?style=flat-square">
 </p>
 
@@ -82,7 +82,7 @@ Without `--i-own-this-code`, `protect` refuses to run. The output is always a su
 | **Android** | `build.gradle`, `AndroidManifest.xml` (nested projects included) | Kotlin decoys, `ShieldEnvironment.kt`, R8/ProGuard rules | R8 / ProGuard in Gradle | Preparation |
 | **iOS / macOS** | `*.xcodeproj`, `Package.swift` | Swift decoys, `ShieldEnvironment.swift`, dSYM cleanup | Xcode stripping, private dSYM files | Preparation |
 | **.NET** | `*.csproj`, `*.sln` | C# decoys, `ShieldEnvironment.cs`, `confuserex2.crproj` starter | ConfuserEx2 on the published assembly | Preparation |
-| **Native** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++: decoy headers + decryption snippet. Rust/Go: decoys, identity constant and separate snippets | O-LLVM / Tigress or toolchain stripping | C/C++ preparation · **Rust/Go partial**: `protect` does not generate an automatic runtime for them |
+| **Native** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++: decoy headers + decryption snippet. Rust/Go: decoys, identity constant, separate snippets and environment-signal runtime | O-LLVM / Tigress or toolchain stripping | C/C++ preparation · **Rust/Go**: signal helpers only — still no guarantee against a determined analyst |
 | **Installers** | `*.iss`, `*.wixproj` | Prepared copy, decoys, helpers and integration report | Signing your MSI / DMG / deb / rpm | Preparation |
 
 > [!NOTE]
