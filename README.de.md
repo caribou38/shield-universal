@@ -1,0 +1,206 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="Shield Universal" width="128" height="128">
+</p>
+
+<h1 align="center">Shield Universal</h1>
+
+<p align="center"><strong>Härte deine Anwendungen. Dein Quellcode bleibt unangetastet.</strong></p>
+
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.it.md">Italiano</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-2367ff?style=flat-square"></a>
+  <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-16c9f5?style=flat-square">
+  <img alt="Keine Abhängigkeiten" src="https://img.shields.io/badge/dependencies-0-0b0e0d?style=flat-square">
+  <img alt="Tests: 10 bestanden" src="https://img.shields.io/badge/tests-10%20passing-2ea043?style=flat-square">
+  <img alt="Plattformen: 7" src="https://img.shields.io/badge/platforms-7-ff5c35?style=flat-square">
+</p>
+
+---
+
+**Shield Universal** ist ein Open-Source-Python-Toolkit, das die Anti-Reverse-Engineering-Härtung von Anwendungen vorbereitet, **die dir gehören oder die du ändern darfst**: Web, Electron, Android, iOS/macOS, .NET, Native (C/C++, Rust, Go) und Installer.
+
+Es erstellt eine gehärtete **Arbeitskopie** in `shielded/`, lässt Quellcode und private Manifeste unangetastet und übergibt die Kopie dann an deine Build-Chain und deine externen Obfuskatoren.
+
+> [!IMPORTANT]
+> Shield **erhöht den Analyseaufwand**. Es macht Reverse Engineering nicht unmöglich und führt keine Drittanbieter-Obfuskatoren für dich aus. Secrets und wertvolle Logik gehören auf einen Server.
+
+## Warum Shield Universal
+
+- **Dein Quellcode bleibt unangetastet.** `protect` bearbeitet dein Projekt nie direkt, sondern kopiert es nach `shielded/` und arbeitet dort.
+- **Keine Abhängigkeiten.** Nur die Python-3.9+-Standardbibliothek. Kein pip install, kein virtualenv, keine Lockdatei.
+- **Sieben Ziele, ein Workflow.** Die Plattformerkennung liest echte Projektdateien – oder du erzwingst sie mit `--platform`.
+- **Ehrlich von Grund auf.** Sichere Standardwerte (`string_encryption` ist aus), klarer Report, offene Grenzen und ein `verify`-Befehl, der nach Lecks und Resten sucht.
+- **Eigentums-Schranke.** `protect` läuft nicht ohne `--i-own-this-code`.
+- **Privat bleibt privat.** `honeytokens.json`, `watermark-builds.json` und `hits.json` werden außerhalb der Ausgabe geschrieben und von git ausgeschlossen.
+
+## Schnellstart
+
+```bash
+# 1. Shield irgendwo auf deinem Rechner holen
+git clone https://github.com/caribou38/shield-universal.git ~/tools/shield-universal
+
+# 2. Aus dem Projekt, das dir gehört
+cd mon-projet
+python ~/tools/shield-universal/shield.py init
+python ~/tools/shield-universal/shield.py detect .
+
+# 3. Gehärtete Kopie vorbereiten und prüfen
+python ~/tools/shield-universal/shield.py protect --project . --i-own-this-code
+python ~/tools/shield-universal/shield.py verify ./shielded
+```
+
+Ersetze unter Windows `~/tools` durch einen lokalen Pfad; der Rest der Befehle bleibt gleich.
+Ohne `--i-own-this-code` verweigert `protect` den Lauf. Die Ausgabe ist immer ein Unterordner deines Projekts (`shielded/` standardmäßig).
+
+## Was `protect` macht
+
+| # | Schritt | Was passiert |
+|---|---|---|
+| 1 | **Server-seitiges Audit** | Erinnerung: Secrets, Lizenzentscheidungen und wertvolle Algorithmen gehören hinter eine authentifizierte API. |
+| 2 | **Isolierte Kopie** | Kopiert das Projekt nach `shielded/` – ohne `.git`, `node_modules`, `dist`, `build`, `.env`, Shields eigene Dateien und private Manifeste. Der Ausgabeordner wird bei jedem Lauf sauber neu angelegt. |
+| 3 | **Bereinigung** | Entfernt `*.map`, `*.pdb`, `*.mdb`, `*.ids` und `*.dSYM`-Pakete aus der Kopie. |
+| 4 | **Sensible Literale** *(optional)* | Standardmäßig aus. Mit `string_encryption` findet Shield einige Secret-Formate (Stripe, AWS, Firebase) in JS/TS-Quellen und ersetzt sie durch `shieldDec("…")`; ein Entschlüsselungs-Snippet wird erzeugt. Öffentliche URLs werden nie umgeschrieben. |
+| 5 | **Decoys** | Erzeugt inerte, voneinander abhängige Module in `shielded/shield_decoys/`: TS/JS, Kotlin, Swift, C#, C++, Go, Rust, Python oder generisch. Referenziere sie aus einem echten Entry Point, damit sie den Build überleben. |
+| 6 | **Honeytokens** | Pflanzt ungültige Köder-Zugangsdaten in die Kopie. Ihr Manifest `honeytokens.json` bleibt im Projektstamm, nie in `shielded/`. |
+| 7 | **Runtime, Identität & Report** | Schreibt optionale Anti-Debug-/Integritätshelfer (`shield_protection.*`), eine Build-Identität als Konstante (`shield_build_identity.*`), kopiert die Konfiguration des externen Obfuskators, protokolliert das Watermark in `watermark-builds.json` und erstellt `shield-report.md` mit den verbleibenden manuellen Schritten. |
+
+## Unterstützte Plattformen
+
+| Plattform | Erkannt an | Was Shield vorbereitet | Externer Schritt | Status |
+|---|---|---|---|---|
+| **Web** | `package.json`, JS/TS-Dateien | Bereinigte Kopie, TS/JS-Decoys, gezielter Secret-Ersatz, `javascript-obfuscator.json`, Runtime-Helfer | `javascript-obfuscator` | Bereit |
+| **Electron** | `electron` in `package.json` | Wie Web, erkannt über Abhängigkeiten | `javascript-obfuscator` + Signierung | Bereit |
+| **Android** | `build.gradle`, `AndroidManifest.xml` (auch verschachtelte Projekte) | Kotlin-Decoys, `ShieldEnvironment.kt`, R8/ProGuard-Regeln | R8 / ProGuard in Gradle | Bereit |
+| **iOS / macOS** | `*.xcodeproj`, `Package.swift` | Swift-Decoys, `ShieldEnvironment.swift`, dSYM-Bereinigung | Xcode-Stripping, private dSYM-Dateien | Bereit |
+| **.NET** | `*.csproj`, `*.sln` | C#-Decoys, `ShieldEnvironment.cs`, Startpunkt `confuserex2.crproj` | ConfuserEx2 auf der veröffentlichten Assembly | Bereit |
+| **Nativ** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++: Decoy-Header + Entschlüsselungs-Snippet. Rust/Go: Decoys, Identitätskonstante und separate Snippets | O-LLVM / Tigress oder Stripping der Toolchain | C/C++ bereit · **Rust/Go teilweise**: `protect` erzeugt dafür keine automatische Runtime |
+| **Installer** | `*.iss`, `*.wixproj` | Vorbereitete Kopie, Decoys, Helfer und Integrationsbericht | Signierung deiner MSI / DMG / deb / rpm | Bereit |
+
+> [!NOTE]
+> Shield **startet keinen externen Obfuskator**. Die Konfigurationen in `configs/` sind Startpunkte, die du an deinen Build anpasst – keine garantierten Rezepte. Plattformspezifische Hinweise stehen in [`docs/platforms/`](docs/platforms/) (auf Französisch).
+
+## CLI-Referenz
+
+| Befehl | Zweck |
+|---|---|
+| `shield.py init [--force]` | Legt `shield.config.json` im aktuellen Ordner an. |
+| `shield.py detect [PFAD]` | Erkennt die Projektplattform(en). |
+| `shield.py protect --config DATEI --project PFAD --i-own-this-code [--platform …]` | Erstellt die gehärtete Kopie. Plattformen: `auto`, `web`, `android`, `ios`, `dotnet`, `electron`, `native`, `installer`. |
+| `shield.py verify PFAD` | Strukturprüfung einer vorbereiteten Kopie: Lecks privater Manifeste, Tool-Dateien, ungelöste `ENCRYPTED(`-Platzhalter, fehlender Report. |
+| `shield.py encrypt --lang LANG --string S [--file F]` | Gibt verschlüsselte Strings und ein Entschlüsselungs-Snippet aus. Sprachen: `js`, `ts`, `python`, `java`, `kotlin`, `swift`, `csharp`, `cpp`, `go`, `rust`. |
+| `shield.py decoys --lang LANG --count N --out ORDNER [--seed S]` | Erzeugt Decoy-Module in einem leeren Ordner. |
+| `shield.py honeytokens --shape FORM --count N [--out DATEI]` | Erzeugt ungültige Honeytokens. Formen: `aws`, `stripe-like`, `jwt-like`, `generic`, `firebase`, `azure`, `gcp`. |
+
+## Konfiguration
+
+```json
+{
+  "project_name": "mon-app",
+  "platform": "auto",
+  "output": "./shielded",
+  "keep_original": true,
+  "clean": true,
+  "seed": 7,
+  "decoy_count": 12,
+  "honeytoken_count": 5,
+  "watermark_id": null,
+  "steps": {
+    "server_side_audit": true,
+    "strip_free_wins": true,
+    "obfuscate": true,
+    "string_encryption": false,
+    "decoys": true,
+    "honeytokens": true,
+    "anti_tamper": true,
+    "anti_debug": true,
+    "watermark": true,
+    "integrity_check": true
+  }
+}
+```
+
+| Schlüssel | Bedeutung |
+|---|---|
+| `platform` | `auto` oder eine der sieben Plattformkennungen. |
+| `output` | Unterordner des Projekts, in den die Kopie geschrieben wird. |
+| `clean` | Legt den Ausgabeordner bei jedem Lauf neu an. |
+| `string_encryption` | Standardmäßig aus. Der Schlüssel wird mit dem Code ausgeliefert: Obfuskierung, kein Tresor. |
+| `decoy_count` / `honeytoken_count` | Anzahl der Decoy-Module und gepflanzten Token. |
+| `steps.*` | Einzelne Schritte ein- oder ausschalten. |
+
+## Prüfung und Tests
+
+```bash
+python ~/tools/shield-universal/shield.py verify ./shielded
+python -m unittest discover -s tests
+```
+
+`verify` ist eine Strukturprüfung; sie **ersetzt nie Kompilierung oder Funktionstests**. Die Testsuite deckt verschachtelte Android-Projekte, Isolation und Bereinigung der Ausgabe, Erhalt öffentlicher URLs, Secret-Ersetzung, Electron- und Native-Erkennung, die Generatoren aller sieben Plattformen, Leckerkennung und den Honeytoken-Listener ab.
+
+Der GitHub-Workflow in [`.github/workflows/tests.yml`](.github/workflows/tests.yml) führt die Suite unter Linux (Python 3.9, 3.12, 3.14) und Windows (Python 3.12) aus.
+
+## Projektstruktur
+
+```text
+shield-universal/
+├── shield.py                 # CLI-Einstiegspunkt
+├── core/
+│   ├── detector.py           # Plattformerkennung (rekursiv, tiefenbegrenzt)
+│   ├── protector.py          # Orchestrierung, Report, verify_output
+│   ├── decoys.py             # Decoy-Generatoren für mehrere Sprachen
+│   ├── string_encryptor.py   # XOR-Snippets (10 Sprachen)
+│   ├── honeytokens.py        # Generator ungültiger Zugangsdaten
+│   ├── anti_tamper.py        # Optionale Umgebungs-/Integritätshelfer
+│   ├── injector.py           # Helfer zur Signal-Injektion
+│   └── watermark.py          # Build-Identitätskonstante
+├── platforms/                # Konfigurationsklassen pro Plattform
+├── configs/                  # Startkonfigurationen für externe Obfuskatoren
+├── listener/                 # Abhängigkeitsfreier Honeytoken-Listener + Dashboard
+├── client-sdk/               # Melde-Helfer für Python und JavaScript
+├── ci/                       # GitHub-Actions- und GitLab-CI-Vorlagen
+├── docs/                     # Threat Model und Plattformhinweise (FR)
+├── tests/                    # unittest-Suite
+├── assets/logo.svg           # Projektlogo
+├── shield.config.example.json
+├── SECURITY.md
+├── SKILL.md
+└── LICENSE
+```
+
+## Über `protect` hinaus
+
+- **Honeytoken-Listener** — [`listener/`](listener/README.md): HTTP-Server nur mit Standardbibliothek und Admin-geschütztem Dashboard. `POST /api/hit` nimmt bis 16 KiB an, ist auf eine Anfrage pro Sekunde und IP begrenzt und speichert nur einen SHA-256-Hash des gemeldeten Tokens plus Metadaten. Meldungen sind nicht authentifiziert und fälschbar: Sie sind Signale, nie Grund für automatische Sperren.
+- **Client-SDK** — [`client-sdk/`](client-sdk/): kleine Python- und JavaScript-Helfer, um Honeytoken-Nutzung und Umgebungssignale aus deinem eigenen Code zu melden.
+- **CI-Vorlagen** — [`ci/`](ci/): Start-Workflows, um eine gehärtete Kopie in der CI vorzubereiten und nur `shielded/` zu archivieren.
+- **Startkonfigurationen** — [`configs/`](configs/): `javascript-obfuscator.json`, `proguard-rules.pro`, `confuserex2.crproj`.
+
+## Grenzen und Threat Model
+
+- Ein Schlüssel, der beim Client landet, **bleibt extrahierbar** – verschlüsselt oder nicht. String-Verschlüsselung kostet Zeit; sie ist kein Tresor.
+- Decoys lassen sich erkennen und entfernen. Obfuskierung verlangsamt die Analyse; sie verhindert sie nicht.
+- Wer die App ausführt, sieht Eingaben, Ausgaben und Netzwerkaufrufe. Verschiebe Secrets, Lizenzprüfungen und wertvolle Algorithmen hinter eine authentifizierte Server-API.
+- Umgebungserkennung sind Heuristiken und können Fehlalarme auslösen. Verschlechtere den Dienst für legitime Nutzer nie allein deshalb.
+- Die einzige relevante Messung ist Vorher/Nachher an einem echten Build: verbleibende sensible Literale, zu prüfende Module, Größe, Kompilierzeit, Laufzeitverhalten und Testergebnisse. Ohne veröffentlichte Messungen ist keine Wirksamkeit gegen einen bestimmten Analysten garantiert.
+
+Lies vor dem Produktiveinsatz das vollständige [Threat Model](docs/threat-model.md) (auf Französisch).
+
+## Mitwirken
+
+Issues und Pull Requests sind willkommen. Halte das Projekt abhängigkeitsfrei, ergänze für jede Verhaltensänderung einen Test und committe nie echte Secrets oder private Manifeste. Führe `python -m unittest discover -s tests` aus, bevor du einen PR öffnest.
+
+## Sicherheit
+
+Melde Schwachstellen privat wie in [SECURITY.md](SECURITY.md) beschrieben. Veröffentliche nie echte `honeytokens.json`, `watermark-builds.json`, `hits.json` oder IP-Logs.
+
+## Lizenz
+
+[MIT](LICENSE) © 2026 Shield Universal.
+
+---
+
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.it.md">Italiano</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a>
+</p>

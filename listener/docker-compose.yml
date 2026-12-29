@@ -1,0 +1,13 @@
+services:
+  listener:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      LISTENER_ADMIN_TOKEN: ${LISTENER_ADMIN_TOKEN:?define LISTENER_ADMIN_TOKEN}
+      HONEYTOKEN_WEBHOOK: ${HONEYTOKEN_WEBHOOK:-}
+    volumes:
+      - shield-data:/data
+    restart: unless-stopped
+volumes:
+  shield-data:

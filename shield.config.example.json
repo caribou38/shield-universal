@@ -1,0 +1,23 @@
+{
+  "project_name": "mon-app",
+  "platform": "auto",
+  "output": "./shielded",
+  "keep_original": true,
+  "clean": true,
+  "seed": 7,
+  "decoy_count": 12,
+  "honeytoken_count": 5,
+  "watermark_id": null,
+  "steps": {
+    "server_side_audit": true,
+    "strip_free_wins": true,
+    "obfuscate": true,
+    "string_encryption": false,
+    "decoys": true,
+    "honeytokens": true,
+    "anti_tamper": true,
+    "anti_debug": true,
+    "watermark": true,
+    "integrity_check": true
+  }
+}

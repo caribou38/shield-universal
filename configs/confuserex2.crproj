@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ConfuserEx2Project>
+  <rule>
+    <protection id="constants" />
+    <protection id="anti-tamper" />
+    <protection id="anti-debug" />
+    <protection id="invalid-metadata" />
+    <protection id="refproc" />
+  </rule>
+</ConfuserEx2Project>

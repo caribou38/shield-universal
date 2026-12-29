@@ -1,0 +1,12 @@
+shield-protect:
+  stage: test
+  image: python:3.12-slim
+  when: manual
+  script:
+    - python shield-universal/shield.py init --force
+    - python shield-universal/shield.py detect .
+    - python shield-universal/shield.py protect --config shield.config.json --project . --i-own-this-code --platform auto
+  artifacts:
+    paths:
+      - shielded/
+    expire_in: 1 week

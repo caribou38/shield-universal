@@ -1,0 +1,26 @@
+name: shield-protect
+
+on:
+  workflow_dispatch:
+
+jobs:
+  protect:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Préparer la copie durcie
+        run: |
+          python shield-universal/shield.py init --force
+          python shield-universal/shield.py detect .
+          python shield-universal/shield.py protect --config shield.config.json --project . --i-own-this-code --platform auto
+      - name: Archiver uniquement la copie préparée
+        uses: actions/upload-artifact@v4
+        with:
+          name: shielded-build
+          path: shielded/
+          retention-days: 7
