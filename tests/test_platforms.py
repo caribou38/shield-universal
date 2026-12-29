@@ -24,6 +24,9 @@ class PlatformGenerationTests(unittest.TestCase):
                           "steps": {"watermark": False, "string_encryption": False}}
                 self.assertTrue(protect_project(config, project))
                 self.assertTrue((project / "shielded" / "shield-report.md").exists())
+                report = (project / "shielded" / "shield-report.md").read_text(encoding="utf-8")
+                self.assertIn("## Copy statistics", report)
+                self.assertIn("## Audit", report)
                 staged = {
                     "android": "proguard-rules.pro",
                     "dotnet": "confuserex2.crproj",

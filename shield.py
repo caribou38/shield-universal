@@ -35,6 +35,8 @@ from core.decoys import generate_decoys
 from core.honeytokens import generate_honeytokens
 from core.anti_tamper import generate_anti_tamper
 from core.watermark import embed_watermark
+from core.audit import audit_copy
+from core.measure import measure_dir, compare
 
 DEFAULT_CONFIG = {
     "project_name": "my-app",
@@ -54,6 +56,7 @@ DEFAULT_CONFIG = {
         "anti_debug": True,
         "watermark": True,
         "integrity_check": True,
+        "audit": True,
         "execute": False
     },
     "decoy_count": 12,
@@ -150,6 +153,29 @@ def cmd_verify(args):
     return 0
 
 
+def cmd_audit(args):
+    """Audit a prepared copy for artefacts that should not ship."""
+    findings = audit_copy(Path(args.path))
+    if not findings:
+        print("[+] No sensitive artefact detected in the copy.")
+        return 0
+    high = sum(1 for f in findings if f["severity"] == "high")
+    medium = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    print(f"[!] {len(findings)} finding(s): {high} high, {medium} medium, {low} low.")
+    for f in findings[:30]:
+        print(f"  [{f['severity']}] {f['file']}:{f['line'] or '-'} — {f['message']} ({f['rule']})")
+    if len(findings) > 30:
+        print(f"  … and {len(findings) - 30} more.")
+    return 1 if high or medium else 0
+
+
+def cmd_compare(args):
+    """Compare two directories before/after protection."""
+    print(compare(Path(args.before), Path(args.after)))
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="shield",
@@ -184,6 +210,17 @@ def main():
     p_verify = sub.add_parser("verify", help="Structurally check a prepared copy")
     p_verify.add_argument("path", help="Folder to check (usually ./shielded)")
     p_verify.set_defaults(func=cmd_verify)
+
+    # --- audit ---
+    p_audit = sub.add_parser("audit", help="Audit a prepared copy for sensitive artefacts")
+    p_audit.add_argument("path", help="Folder to audit (usually ./shielded)")
+    p_audit.set_defaults(func=cmd_audit)
+
+    # --- compare ---
+    p_cmp = sub.add_parser("compare", help="Compare two directories before/after protection")
+    p_cmp.add_argument("before", help="Reference directory (before protection)")
+    p_cmp.add_argument("after", help="Prepared directory (after protection)")
+    p_cmp.set_defaults(func=cmd_compare)
 
     # --- encrypt ---
     p_enc = sub.add_parser("encrypt", help="Encrypt sensitive strings")

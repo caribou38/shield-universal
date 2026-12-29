@@ -10,6 +10,7 @@ from unittest import mock
 from core.detector import detect_project
 from core.executor import execute_obfuscator, execution_report_lines
 from core.honeytokens import resolve_shapes
+from core.measure import measure_dir, compare
 from core.protector import protect_project
 from core.string_encryptor import encrypt_strings_for
 
@@ -218,6 +219,88 @@ class ShieldTests(unittest.TestCase):
             help_run = subprocess.run([sys.executable, str(SHIELD_PY), "protect", "--help"], capture_output=True, text=True)
             self.assertEqual(help_run.returncode, 0)
             self.assertIn("--execute", help_run.stdout)
+
+    def test_protect_includes_audit_and_statistics(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root)
+            (project / "package.json").write_text("{}")
+            secret = "sk_" + "live_" + "abcdefghijklmnopqrstuvwx"
+            (project / "app.ts").write_text(f'export const key = "{secret}";\n')
+            config = {"platform": "web", "output": "./shielded", "clean": True,
+                      "decoy_count": 2, "honeytoken_count": 1,
+                      "steps": {"string_encryption": True, "watermark": False, "audit": True}}
+            self.assertTrue(protect_project(config, project))
+            report = (project / "shielded" / "shield-report.md").read_text(encoding="utf-8")
+            self.assertIn("## Copy statistics", report)
+            self.assertIn("Sensitive literals remaining:", report)
+            self.assertIn("## Audit", report)
+            self.assertEqual((project / "shielded" / "app.ts").read_text().count(secret), 0)
+
+    def test_audit_flags_private_files_and_secrets(self):
+        from core.audit import audit_copy
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root)
+            (output / "shield-report.md").write_text("report")
+            (output / ".env").write_text("TOKEN=secret")
+            secret = "AKIA" + "A" * 16
+            (output / "app.js").write_text(f'const key = "{secret}";\n')
+            findings = audit_copy(output)
+            self.assertTrue(any(f["rule"] == "private-file" for f in findings))
+            self.assertTrue(any(f["rule"] == "secret-literal" for f in findings))
+
+    def test_audit_flags_debug_artefacts(self):
+        from core.audit import audit_copy
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root)
+            (output / "shield-report.md").write_text("report")
+            (output / "app.js.map").write_text("{}")
+            findings = audit_copy(output)
+            self.assertTrue(any(f["rule"] == "debug-artefact" for f in findings))
+
+    def test_measure_and_compare(self):
+        with tempfile.TemporaryDirectory() as before_root, tempfile.TemporaryDirectory() as after_root:
+            before = Path(before_root)
+            after = Path(after_root)
+            (before / "a.js").write_text("const x = 1;\n")
+            (after / "a.js").write_text("/* obf */const x = 1;\n")
+            (after / "shield-report.md").write_text("report")
+            ma = measure_dir(before)
+            mb = measure_dir(after)
+            self.assertEqual(ma["files"], 1)
+            self.assertEqual(mb["files"], 2)
+            table = compare(before, after)
+            self.assertIn("## Before / after measurement", table)
+            self.assertIn(str(ma["files"]), table)
+            self.assertIn(str(mb["files"]), table)
+
+    def test_cli_audit_flags_findings(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root)
+            (project / "package.json").write_text("{}")
+            subprocess.run([sys.executable, str(SHIELD_PY), "init"], cwd=project, check=True,
+                           capture_output=True, text=True)
+            protect = subprocess.run(
+                [sys.executable, str(SHIELD_PY), "protect", "--i-own-this-code"],
+                cwd=project, capture_output=True, text=True,
+            )
+            self.assertEqual(protect.returncode, 0, protect.stdout + protect.stderr)
+            audit = subprocess.run(
+                [sys.executable, str(SHIELD_PY), "audit", str(project / "shielded")],
+                capture_output=True, text=True,
+            )
+            # Planted honeytokens are secret-shaped literals and paths live under /Users,
+            # so the report honestly lists findings.
+            self.assertEqual(audit.returncode, 1, audit.stdout + audit.stderr)
+            self.assertIn("finding(s)", audit.stdout)
+
+    def test_cli_commands_registered(self):
+        help_run = subprocess.run([sys.executable, str(SHIELD_PY), "--help"], capture_output=True, text=True)
+        self.assertEqual(help_run.returncode, 0)
+        self.assertIn("audit", help_run.stdout)
+        self.assertIn("compare", help_run.stdout)
+        protect_help = subprocess.run([sys.executable, str(SHIELD_PY), "protect", "--help"],
+                                      capture_output=True, text=True)
+        self.assertIn("--execute", protect_help.stdout)
 
 
 if __name__ == "__main__":

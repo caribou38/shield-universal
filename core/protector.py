@@ -8,10 +8,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core.anti_tamper import generate_anti_tamper
+from core.audit import audit_copy, render_audit
 from core.decoys import generate_decoys
 from core.detector import detect_project, native_language
 from core.executor import TEMP_SUFFIX, execute_obfuscator, execution_report_lines
 from core.honeytokens import generate_honeytokens
+from core.measure import measure_dir
 from core.string_encryptor import encrypt_strings_for
 from core.watermark import generate_watermark
 
@@ -99,7 +101,14 @@ def protect_project(config: dict, project_root: Path) -> bool:
         for line in execution_report_lines(execution):
             print(f"[exec] {line}")
 
-    _write_report(output, config, language, runtime_name, watermark_id, planted, execution)
+    stats = measure_dir(output)
+    audit_findings = audit_copy(output) if steps.get("audit", True) else []
+    if audit_findings:
+        high = sum(1 for f in audit_findings if f["severity"] == "high")
+        medium = sum(1 for f in audit_findings if f["severity"] == "medium")
+        print(f"[audit] {len(audit_findings)} finding(s) ({high} high, {medium} medium). See shield-report.md.")
+
+    _write_report(output, config, language, runtime_name, watermark_id, planted, execution, stats, audit_findings)
     print(f"[+] Copy prepared: {output}\n[!] Review compilation and wiring before any distribution.")
     return True
 
@@ -235,8 +244,10 @@ def _stage_obfuscation_config(output: Path, platform: str) -> None:
             shutil.copy2(source, output / name)
 
 
-def _write_report(output: Path, config: dict, language: str, runtime_name, watermark_id, planted: list, execution=None) -> None:
+def _write_report(output: Path, config: dict, language: str, runtime_name, watermark_id, planted: list, execution=None, stats=None, audit_findings=None) -> None:
     exec_lines = execution_report_lines(execution)
+    stats = stats or {}
+    audit_findings = audit_findings or []
     lines = [
         "# Shield report", "", f"Platform: **{config['platform']}**; language: **{language}**.", "",
         "This output is a preparation, not a fully obfuscated build.", "",
@@ -247,6 +258,18 @@ def _write_report(output: Path, config: dict, language: str, runtime_name, water
         "- " + exec_lines[0],
     ]
     lines += ["  " + line.strip() for line in exec_lines[1:]]
+    lines += [
+        "",
+        "## Copy statistics",
+        f"- Files: {stats.get('files', '-')}",
+        f"- Total size: {stats.get('size_bytes', '-')} bytes",
+        f"- Source files: {stats.get('source_files', '-')}",
+        f"- Sensitive literals remaining: {stats.get('sensitive_literals', '-')}",
+        f"- Decoy files: {stats.get('decoy_files', '-')}",
+        f"- Protection / identity files: {stats.get('protection_files', '-')}",
+        f"- Obfuscator config staged: {'yes' if stats.get('obfuscator_config_staged') else 'no'}",
+    ]
+    lines += render_audit(audit_findings)
     lines += [
         "",
         "## Before distributing",
