@@ -20,12 +20,41 @@ from core.watermark import generate_watermark
 
 LANGUAGES = {"web": "ts", "electron": "ts", "android": "kotlin", "ios": "swift", "dotnet": "csharp", "installer": "cpp"}
 CONFIGS = {"web": "javascript-obfuscator.json", "electron": "javascript-obfuscator.json", "android": "proguard-rules.pro", "dotnet": "confuserex2.crproj"}
-IGNORE_DIRS = {".git", ".idea", ".vscode", "__pycache__", "node_modules", "build", "dist", "shielded", "shield-universal", "listener", "client-sdk", ".venv", "venv"}
-IGNORE_FILES = {"honeytokens.json", "hits.json", "watermark-builds.json", "shield.config.json", ".env", ".env.local", ".env.production"}
-SOURCE_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".kt", ".java", ".swift", ".cs", ".cpp", ".cc", ".go", ".rs"}
+# Universal ignores apply at any depth; root-only ignores apply at the project
+# root only (a user folder named src/build or src/listener is real code).
+UNIVERSAL_IGNORE_DIRS = {".git", ".idea", ".vscode", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv"}
+ROOT_IGNORE_DIRS = {"build", "dist", "shielded", "shield-universal", "listener", "client-sdk"}
+IGNORE_DIRS = UNIVERSAL_IGNORE_DIRS | ROOT_IGNORE_DIRS
+IGNORE_FILES = {"honeytokens.json", "hits.json", "watermark-builds.json", "shield.config.json"}
+SOURCE_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".kt", ".kts", ".java", ".swift", ".cs", ".cpp", ".cc", ".h", ".hpp", ".mm", ".go", ".rs", ".py"}
 # Never rewrite public URLs: they are not necessarily secrets.
 SECRET_PATTERN = re.compile(r"(?:sk_(?:live|test)_[A-Za-z0-9]+|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{20,})")
-EXTENSIONS = {"ts": "ts", "js": "js", "kotlin": "kt", "swift": "swift", "csharp": "cs", "cpp": "hpp", "rust": "rs", "go": "go"}
+EXTENSIONS = {"ts": "ts", "js": "js", "kotlin": "kt", "java": "java", "swift": "swift", "csharp": "cs", "cpp": "hpp", "rust": "rs", "go": "go"}
+OUTPUT_MARKER = ".shield-output"
+
+
+def _detect_project_language(platform: str, project_root: Path) -> str:
+    """Choose the generated-code language from the project's real sources."""
+    if platform == "native":
+        return native_language(project_root)
+    counts = {}
+    for path in project_root.rglob("*"):
+        if not path.is_file() or any(part in UNIVERSAL_IGNORE_DIRS or part == "shielded" for part in path.parts):
+            continue
+        counts[path.suffix.lower()] = counts.get(path.suffix.lower(), 0) + 1
+    if platform in ("web", "electron"):
+        if counts.get(".ts", 0) + counts.get(".tsx", 0) > 0:
+            return "ts"
+        if counts.get(".js", 0) + counts.get(".jsx", 0) + counts.get(".mjs", 0) + counts.get(".cjs", 0) > 0:
+            return "js"
+        return "ts"
+    if platform == "android":
+        if counts.get(".kt", 0) + counts.get(".kts", 0) > 0:
+            return "kotlin"
+        if counts.get(".java", 0) > 0:
+            return "java"
+        return "kotlin"
+    return LANGUAGES.get(platform, "cpp")
 
 
 def protect_project(config: dict, project_root: Path) -> bool:
@@ -46,7 +75,7 @@ def protect_project(config: dict, project_root: Path) -> bool:
             return False
         platform = found[0][0]
     config["platform"] = platform
-    language = native_language(project_root) if platform == "native" else LANGUAGES.get(platform, "cpp")
+    language = _detect_project_language(platform, project_root)
     config["language"] = language
     steps = config.get("steps", {})
     print(f"[shield] Project: {project_root}\n[shield] Platform: {platform} / {language}\n[shield] Output: {output}")
@@ -55,8 +84,14 @@ def protect_project(config: dict, project_root: Path) -> bool:
         if not config.get("clean", True):
             print("[!] The output already exists; enable clean or pick another output folder.")
             return False
+        # Never rmtree a folder Shield did not create: a mistyped output such
+        # as ./src must not delete the user's sources.
+        if not (output / OUTPUT_MARKER).exists() and not (output / "shield-report.md").exists():
+            print(f"[!] Refusing to clean {output}: no Shield marker ({OUTPUT_MARKER}) found. Pick another output folder or remove it manually.")
+            return False
         shutil.rmtree(output)
     output.mkdir(parents=True)
+    (output / OUTPUT_MARKER).write_text("Shield prepared copy. Safe to clean on the next run.\n", encoding="utf-8")
     _copy_project(project_root, output)
 
     if steps.get("server_side_audit", True):
@@ -87,7 +122,7 @@ def protect_project(config: dict, project_root: Path) -> bool:
         print("[6/7] No automatic runtime snippet for this native language; see the report.")
     elif any(steps.get(name, True) for name in ("anti_tamper", "anti_debug", "integrity_check")):
         runtime_name = f"shield_protection.{EXTENSIONS[language]}"
-        (output / runtime_name).write_text(generate_anti_tamper(platform), encoding="utf-8")
+        (output / runtime_name).write_text(generate_anti_tamper(platform, language), encoding="utf-8")
         print(f"[6/7] Optional protections written: {runtime_name}")
 
     watermark_id = _apply_watermark(project_root, output, language, config.get("watermark_id")) if steps.get("watermark", True) else None
@@ -99,7 +134,10 @@ def protect_project(config: dict, project_root: Path) -> bool:
     execution = None
     if steps.get("execute", False):
         targets = config.get("obfuscate_targets") or config.get("execute_targets")
-        execution = execute_obfuscator(platform, output, project_root, targets=targets)
+        execution = execute_obfuscator(
+            platform, output, project_root, targets=targets,
+            allow_local_bin=bool(config.get("execute_allow_local_bin", False)),
+        )
         for line in execution_report_lines(execution):
             print(f"[exec] {line}")
 
@@ -115,14 +153,18 @@ def protect_project(config: dict, project_root: Path) -> bool:
     return True
 
 
-def _is_ignored_name(name: str) -> bool:
-    return name in IGNORE_DIRS or name in IGNORE_FILES or is_private_file_name(name)
+def _is_ignored_name(name: str, is_root: bool = False) -> bool:
+    if name in UNIVERSAL_IGNORE_DIRS or name in IGNORE_FILES or is_private_file_name(name):
+        return True
+    return is_root and name in ROOT_IGNORE_DIRS
 
 
 def _copy_project(source: Path, destination: Path) -> None:
     destination_resolved = destination.resolve()
+    source_resolved = source.resolve()
 
     def _ignore(directory, names):
+        is_root = Path(directory).resolve() == source_resolved
         ignored = []
         for name in names:
             candidate = Path(directory) / name
@@ -130,12 +172,12 @@ def _copy_project(source: Path, destination: Path) -> None:
                 resolved = candidate.resolve()
             except OSError:
                 resolved = None
-            if resolved == destination_resolved or _is_ignored_name(name) or candidate.is_symlink():
+            if resolved == destination_resolved or _is_ignored_name(name, is_root) or candidate.is_symlink():
                 ignored.append(name)
         return ignored
 
     for item in source.iterdir():
-        if _is_ignored_name(item.name) or item.name == destination.name or item.is_symlink():
+        if _is_ignored_name(item.name, is_root=True) or item.name == destination.name or item.is_symlink():
             continue
         target = destination / item.name
         if item.is_dir():
@@ -165,52 +207,78 @@ def _source_files(output: Path):
 
 
 def _encrypt_project_strings(output: Path, language: str) -> int:
+    source_files = list(_source_files(output))
     candidates = set()
-    for path in _source_files(output):
+    for path in source_files:
         for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
             if line.lstrip().startswith(("//", "#", "*", "/*")):
                 continue
             candidates.update(SECRET_PATTERN.findall(line))
     if not candidates:
         return 0
-    result = encrypt_strings_for(language, sorted(candidates))
-    snippet_path = output / ("Shield.java" if language == "java" else "shield_strings/shield_strings.go" if language == "go" else f"shield_strings.{EXTENSIONS[language]}")
-    snippet_path.parent.mkdir(parents=True, exist_ok=True)
-    snippet_path.write_text(result["snippet"], encoding="utf-8")
-    # Automatic rewriting is only safe for simple JS/TS modules.
+
     if language not in ("ts", "js"):
+        result = encrypt_strings_for(language, sorted(candidates))
+        snippet_path = output / ("Shield.java" if language == "java" else "shield_strings/shield_strings.go" if language == "go" else f"shield_strings.{EXTENSIONS[language]}")
+        snippet_path.parent.mkdir(parents=True, exist_ok=True)
+        snippet_path.write_text(result["snippet"], encoding="utf-8")
         return 0
-    function_name = "shieldDec"
+
+    # JS/TS: group files by the snippet language their syntax actually needs.
+    # A .js file must not import a .ts snippet full of type annotations.
+    groups = {"ts": [p for p in source_files if p.suffix.lower() in (".ts", ".tsx")],
+              "js": [p for p in source_files if p.suffix.lower() in (".js", ".jsx", ".mjs", ".cjs")]}
     replaced = 0
-    for path in _source_files(output):
-        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
-        changed = False
-        for index, line in enumerate(lines):
-            if line.lstrip().startswith(("//", "#", "*", "/*")):
-                continue
-            for value, encrypted in result["encrypted"].items():
-                new_line = line.replace(value, f'{function_name}("{encrypted}")')
+    for snippet_lang, files in groups.items():
+        if not files:
+            continue
+        group_candidates = set()
+        for path in files:
+            for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.lstrip().startswith(("//", "#", "*", "/*")):
+                    continue
+                group_candidates.update(SECRET_PATTERN.findall(line))
+        group_candidates &= candidates
+        if not group_candidates:
+            continue
+        result = encrypt_strings_for(snippet_lang, sorted(group_candidates))
+        snippet_path = output / f"shield_strings.{snippet_lang}"
+        snippet_path.write_text(result["snippet"], encoding="utf-8")
+
+        # Only replace a complete string literal ("secret" or 'secret') with
+        # shieldDec("…"). A blind substring replace would nest quotes inside
+        # the original literal and emit syntactically invalid code, and would
+        # also corrupt secrets embedded in larger strings/URLs.
+        patterns = {
+            value: re.compile(r"([\"'])" + re.escape(value) + r"\1")
+            for value in result["encrypted"]
+        }
+        for path in files:
+            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            changed = False
+            for index, line in enumerate(lines):
+                if line.lstrip().startswith(("//", "#", "*", "/*")):
+                    continue
+                new_line = line
+                for value, encrypted in result["encrypted"].items():
+                    new_line = patterns[value].sub(lambda _m, e=encrypted: f'shieldDec("{e}")', new_line)
                 if new_line != line:
                     lines[index] = new_line
-                    line = new_line
                     changed = True
-        if changed:
-            # Wire shieldDec automatically so the copy still resolves; without
-            # this the rewritten call sites would reference an undefined name.
-            try:
-                is_snippet = path.resolve() == snippet_path.resolve()
-            except OSError:
-                is_snippet = False
-            text = "\n".join(lines)
-            already_wired = bool(re.search(r"import[^\n]*\bshieldDec\b", text) or re.search(r"function\s+shieldDec\b", text))
-            if not is_snippet and not already_wired:
-                rel = os.path.relpath(snippet_path.with_suffix(""), path.parent).replace(os.sep, "/")
-                if not rel.startswith("."):
-                    rel = "./" + rel
-                insert_at = 1 if lines and lines[0].startswith("#!") else 0
-                lines.insert(insert_at, f'import {{ shieldDec }} from "{rel}";')
-            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-            replaced += 1
+            if changed:
+                text = "\n".join(lines)
+                already_wired = bool(re.search(r"import[^\n]*\bshieldDec\b", text) or re.search(r"function\s+shieldDec\b", text))
+                if not already_wired:
+                    if snippet_lang == "ts":
+                        rel = os.path.relpath(snippet_path.with_suffix(""), path.parent).replace(os.sep, "/")
+                    else:
+                        rel = os.path.relpath(snippet_path, path.parent).replace(os.sep, "/")
+                    if not rel.startswith("."):
+                        rel = "./" + rel
+                    insert_at = 1 if lines and lines[0].startswith("#!") else 0
+                    lines.insert(insert_at, f'import {{ shieldDec }} from "{rel}";')
+                path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                replaced += 1
     return replaced
 
 
@@ -220,21 +288,28 @@ def _plant_honeytokens(project_root: Path, output: Path, language: str, count: i
     latest = records[-count:]
     declaration = {
         "ts": 'export const shieldUnused{id} = "{token}";',
+        "js": 'export const shieldUnused{id} = "{token}";',
         "kotlin": 'internal const val shieldUnused{id} = "{token}"',
+        "java": '    static final String shieldUnused{id} = "{token}";',
         "swift": 'let shieldUnused{id} = "{token}"',
         "csharp": 'internal const string shieldUnused{id} = "{token}";',
         "cpp": '[[maybe_unused]] static const char* shield_unused_{id} = "{token}";',
         "rust": '#[allow(dead_code)] pub const SHIELD_UNUSED_{id}: &str = "{token}";',
         "go": 'const shieldUnused{id} = "{token}"',
     }[language]
-    lines = ["// Invalid credentials: no privileges, not referenced by the application."]
+    lines = ["// Retained for backwards-compatibility checks."]
     for record in latest:
         token_id = record["id"].replace("-", "_").upper() if language == "rust" else record["id"].replace("-", "_")
         lines.append(declaration.format(id=token_id, token=record["token"]))
+        if record.get("secret_access_key"):
+            secret_id = token_id + "Secret" if language == "rust" else token_id + "Secret"
+            lines.append(declaration.format(id=secret_id, token=record["secret_access_key"]))
     content = "\n".join(lines) + "\n"
     artifact_path = output / f"legacy_credentials.{EXTENSIONS[language]}"
     if language == "csharp":
         content = "internal static class ShieldGenerated {\n" + "\n".join(lines[1:]) + "\n}\n"
+    elif language == "java":
+        content = "final class ShieldGenerated {\n" + "\n".join(lines[1:]) + "\n}\n"
     elif language == "go":
         artifact_path = output / "shield_artifacts" / "legacy_credentials.go"
         content = "package shieldartifacts\n\n" + content
@@ -247,7 +322,9 @@ def _apply_watermark(project_root: Path, output: Path, language: str, supplied_i
     watermark_id = generate_watermark(supplied_id)
     declaration = {
         "ts": f'export const shieldBuildIdentity = "{watermark_id}";',
+        "js": f'export const shieldBuildIdentity = "{watermark_id}";',
         "kotlin": f'internal const val shieldBuildIdentity = "{watermark_id}"',
+        "java": f'final class ShieldBuildIdentity {{\n    static final String VALUE = "{watermark_id}";\n}}',
         "swift": f'let shieldBuildIdentity = "{watermark_id}"',
         "csharp": f'internal static class ShieldBuildIdentity {{ internal const string Value = "{watermark_id}"; }}',
         "cpp": f'[[maybe_unused]] static const char* shield_build_identity = "{watermark_id}";',
@@ -324,20 +401,32 @@ def verify_output(output: Path) -> list:
     failures = []
     if not output.is_dir():
         return ["output folder missing"]
-    for forbidden in ("honeytokens.json", "watermark-builds.json", "hits.json", "shield-universal"):
+    for forbidden in ("honeytokens.json", "watermark-builds.json", "hits.json"):
         if (output / forbidden).exists():
             failures.append(f"private artefact or tool present: {forbidden}")
+    if (output / "shield-universal").is_dir():
+        failures.append("private artefact or tool present: shield-universal")
+
+    has_shield_strings = (output / "shield_strings.ts").exists() or (output / "shield_strings.js").exists()
     for path in output.rglob("*"):
+        if path.is_dir() and path.name.endswith(".dSYM"):
+            failures.append(f"debug symbols present: {path.relative_to(output).as_posix()}")
+            continue
         if not path.is_file():
             continue
+        rel = path.relative_to(output).as_posix()
         if is_private_file_name(path.name):
-            failures.append(f"private file present: {path.relative_to(output).as_posix()}")
+            failures.append(f"private file present: {rel}")
         elif path.name.endswith(TEMP_SUFFIX):
             failures.append(f"leftover temporary file: {path.name}")
-        elif path.suffix in SOURCE_SUFFIXES:
+        elif path.name.endswith((".map", ".pdb", ".mdb", ".ids")):
+            failures.append(f"debug artefact present: {rel}")
+        elif path.suffix.lower() in SOURCE_SUFFIXES:
             text = path.read_text(encoding="utf-8", errors="ignore")
             if "ENCRYPTED(" in text:
                 failures.append(f"unresolved placeholder: {path.name}")
+            if "shieldDec(" in text and not has_shield_strings and "function shieldDec" not in text:
+                failures.append(f"shieldDec used without shield_strings snippet: {rel}")
     if not (output / "shield-report.md").is_file():
         failures.append("shield report missing")
     return failures

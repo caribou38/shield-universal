@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ConfuserEx2Project>
-  <rule>
-    <protection id="constants" />
-    <protection id="anti-tamper" />
-    <protection id="anti-debug" />
-    <protection id="invalid-metadata" />
-    <protection id="refproc" />
-  </rule>
+<!-- Starter ConfuserEx2 project: replace YourApp.dll, baseDir and outputDir
+     with your published assembly paths before running Confuser.CLI. -->
+<ConfuserEx2Project outputDir="confused" baseDir="bin\Release">
+  <module path="YourApp.dll">
+    <rule pattern="true" inherit="false">
+      <protection id="rename" />
+      <protection id="constants" />
+      <protection id="anti-tamper" />
+      <protection id="anti-debug" />
+      <protection id="invalid-metadata" />
+      <protection id="ref-proxy" />
+    </rule>
+  </module>
 </ConfuserEx2Project>

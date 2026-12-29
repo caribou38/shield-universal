@@ -11,6 +11,14 @@ export function shieldEnvironmentSignals(): string[] {
   return signals;
 }
 ''',
+    "web-js": r'''/** Optional heuristics: not proof of an attack. */
+export function shieldEnvironmentSignals() {
+  const signals = [];
+  if (typeof navigator !== "undefined" && navigator.webdriver) signals.push("automation");
+  if (typeof window !== "undefined" && window.frida) signals.push("instrumentation");
+  return signals;
+}
+''',
     "electron": r'''/** Heuristiques facultatives pour le processus de rendu. */
 export function shieldEnvironmentSignals(): string[] {
   const signals: string[] = [];
@@ -27,10 +35,27 @@ import android.os.Build
 object ShieldEnvironment {
     fun signals(): List<String> {
         val result = mutableListOf<String>()
-        if (Debug.isDebuggerConnected() || Debug.waitingForDebugger()) result += "debugger"
+        if (Debug.isDebuggerConnected()) result += "debugger"
+        if (Build.VERSION.SDK_INT >= 30 && Debug.waitingForDebugger()) result += "debugger-waiting"
         val fingerprint = Build.FINGERPRINT.orEmpty()
         if (fingerprint.contains("generic") || fingerprint.contains("emulator")) result += "emulator"
         return result
+    }
+}
+''',
+    "android-java": r'''import android.os.Build;
+import android.os.Debug;
+import java.util.ArrayList;
+import java.util.List;
+
+final class ShieldEnvironment {
+    static List<String> signals() {
+        List<String> result = new ArrayList<>();
+        if (Debug.isDebuggerConnected()) result.add("debugger");
+        if (Build.VERSION.SDK_INT >= 30 && Debug.waitingForDebugger()) result.add("debugger-waiting");
+        String fingerprint = Build.FINGERPRINT == null ? "" : Build.FINGERPRINT;
+        if (fingerprint.contains("generic") || fingerprint.contains("emulator")) result.add("emulator");
+        return result;
     }
 }
 ''',
@@ -67,6 +92,8 @@ internal static class ShieldEnvironment
     "native": r'''#pragma once
 #include <vector>
 #include <string>
+#include <fstream>
+#include <sstream>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -75,6 +102,15 @@ inline std::vector<std::string> environmentSignals() {
     std::vector<std::string> signals;
 #ifdef _WIN32
     if (IsDebuggerPresent()) signals.emplace_back("debugger");
+#elif defined(__linux__)
+    std::ifstream status("/proc/self/status");
+    std::string line;
+    while (std::getline(status, line)) {
+        if (line.rfind("TracerPid:", 0) == 0 && line.find("0") == std::string::npos) {
+            signals.emplace_back("debugger");
+            break;
+        }
+    }
 #endif
     return signals;
 }
@@ -90,8 +126,18 @@ inline std::vector<std::string> environmentSignals() { return {}; }
 }
 
 
-def generate_anti_tamper(platform: str) -> str:
-    """Retourne du code pour une plateforme reconnue, jamais un secours muet."""
-    if platform not in SNIPPETS:
+def generate_anti_tamper(platform: str, language: str = None) -> str:
+    """Return the environment-signal snippet for a platform/language pair.
+
+    Android Java projects get Java code (ShieldEnvironment.java); every
+    other combination keeps the per-platform snippet. These are signals
+    only — no integrity hash is verified anywhere.
+    """
+    key = "android-java" if platform == "android" and language == "java" else platform
+    if language == "js" and platform in ("web", "electron"):
+        key = f"{platform}-js"
+        if key not in SNIPPETS:
+            key = "web-js" if platform == "electron" else key
+    if key not in SNIPPETS:
         raise ValueError(f"Plateforme non prise en charge : {platform}")
-    return SNIPPETS[platform]
+    return SNIPPETS[key]

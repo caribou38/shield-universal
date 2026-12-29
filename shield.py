@@ -110,6 +110,8 @@ def cmd_protect(args):
         config["platform"] = args.platform
     if args.execute:
         config.setdefault("steps", {})["execute"] = True
+    if args.allow_local_obfuscator:
+        config["execute_allow_local_bin"] = True
     project_root = Path(args.project or config_path.parent).resolve()
 
     ok = protect_project(config, project_root)
@@ -204,6 +206,8 @@ def main():
                            help="Force a platform")
     p_protect.add_argument("--execute", action="store_true",
                            help="Run the external obfuscator when it is available (javascript-obfuscator for web/electron)")
+    p_protect.add_argument("--allow-local-obfuscator", action="store_true",
+                           help="Also allow javascript-obfuscator from the project's node_modules/.bin (trusted code only)")
     p_protect.set_defaults(func=cmd_protect)
 
     # --- verify ---
@@ -234,7 +238,7 @@ def main():
     # --- decoys ---
     p_dec = sub.add_parser("decoys", help="Generate decoy modules")
     p_dec.add_argument("--lang", required=True,
-                       choices=["js", "ts", "python", "java", "kotlin", "csharp", "go", "rust", "swift", "generic"])
+                       choices=["js", "ts", "python", "java", "kotlin", "csharp", "cpp", "go", "rust", "swift", "generic"])
     p_dec.add_argument("--count", type=int, default=12, help="Number of decoys")
     p_dec.add_argument("--out", required=True, help="Output folder")
     p_dec.add_argument("--seed", type=int, default=7, help="Random seed")

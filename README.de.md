@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-2367ff?style=flat-square"></a>
   <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-16c9f5?style=flat-square">
   <img alt="Keine Abhängigkeiten" src="https://img.shields.io/badge/dependencies-0-0b0e0d?style=flat-square">
-  <img alt="Tests: 30 bestanden" src="https://img.shields.io/badge/tests-30%20passing-2ea043?style=flat-square">
+  <img alt="Tests: 42 bestanden" src="https://img.shields.io/badge/tests-42%20passing-2ea043?style=flat-square">
   <img alt="Plattformen: 7" src="https://img.shields.io/badge/platforms-7-ff5c35?style=flat-square">
 </p>
 
@@ -58,7 +58,7 @@ python ~/tools/shield-universal/shield.py protect --project . --i-own-this-code 
 
 Ersetze unter Windows `~/tools` durch einen lokalen Pfad; der Rest der Befehle bleibt gleich.
 Ohne `--i-own-this-code` verweigert `protect` den Lauf. Die Ausgabe ist immer ein Unterordner deines Projekts (`shielded/` standardmäßig).
-`--execute` installiert und lädt nichts herunter: Shield sucht `javascript-obfuscator` im `PATH` oder in `node_modules/.bin` des Projekts, und der Report nennt den Befehl für die anderen Plattformen.
+`--execute` installiert und lädt nichts herunter: Shield sucht `javascript-obfuscator` nur im `PATH`; eine lokale Kopie in `node_modules/.bin` wird nur mit `--allow-local-obfuscator` verwendet. Der Report nennt den Befehl für die anderen Plattformen.
 
 ## Was `protect` macht
 
@@ -77,16 +77,16 @@ Ohne `--i-own-this-code` verweigert `protect` den Lauf. Die Ausgabe ist immer ei
 
 | Plattform | Erkannt an | Was Shield vorbereitet | Externer Schritt | Status |
 |---|---|---|---|---|
-| **Web** | `package.json`, JS/TS-Dateien | Bereinigte Kopie, TS/JS-Decoys, gezielter Secret-Ersatz, `javascript-obfuscator.json`, Runtime-Helfer | `javascript-obfuscator` (oder `--execute`) | Bereit |
-| **Electron** | `electron` in `package.json` | Wie Web, erkannt über Abhängigkeiten | `javascript-obfuscator` (oder `--execute`) + Signierung | Bereit |
-| **Android** | `build.gradle`, `AndroidManifest.xml` (auch verschachtelte Projekte) | Kotlin-Decoys, `ShieldEnvironment.kt`, R8/ProGuard-Regeln | R8 / ProGuard in Gradle | Bereit |
-| **iOS / macOS** | `*.xcodeproj`, `Package.swift` | Swift-Decoys, `ShieldEnvironment.swift`, dSYM-Bereinigung | Xcode-Stripping, private dSYM-Dateien | Bereit |
-| **.NET** | `*.csproj`, `*.sln` | C#-Decoys, `ShieldEnvironment.cs`, Startpunkt `confuserex2.crproj` | ConfuserEx2 auf der veröffentlichten Assembly | Bereit |
-| **Nativ** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++: Decoy-Header + Entschlüsselungs-Snippet. Rust/Go: Decoys, Identitätskonstante und separate Snippets | O-LLVM / Tigress oder Stripping der Toolchain | C/C++ bereit · **Rust/Go teilweise**: `protect` erzeugt dafür keine automatische Runtime |
-| **Installer** | `*.iss`, `*.wixproj` | Vorbereitete Kopie, Decoys, Helfer und Integrationsbericht | Signierung deiner MSI / DMG / deb / rpm | Bereit |
+| **Web** | `package.json`, JS/TS-Dateien | Bereinigte Kopie, TS/JS-Decoys, gezielter Secret-Ersatz, `javascript-obfuscator.json`, Runtime-Helfer | `javascript-obfuscator` (oder `--execute`) | Vorbereitung |
+| **Electron** | `electron` in `package.json` | Wie Web, erkannt über Abhängigkeiten | `javascript-obfuscator` (oder `--execute`) + Signierung | Vorbereitung |
+| **Android** | `build.gradle`, `AndroidManifest.xml` (auch verschachtelte Projekte) | Kotlin-Decoys, `ShieldEnvironment.kt`, R8/ProGuard-Regeln | R8 / ProGuard in Gradle | Vorbereitung |
+| **iOS / macOS** | `*.xcodeproj`, `Package.swift` | Swift-Decoys, `ShieldEnvironment.swift`, dSYM-Bereinigung | Xcode-Stripping, private dSYM-Dateien | Vorbereitung |
+| **.NET** | `*.csproj`, `*.sln` | C#-Decoys, `ShieldEnvironment.cs`, Startpunkt `confuserex2.crproj` | ConfuserEx2 auf der veröffentlichten Assembly | Vorbereitung |
+| **Nativ** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++: Decoy-Header + Entschlüsselungs-Snippet. Rust/Go: Decoys, Identitätskonstante und separate Snippets | O-LLVM / Tigress oder Stripping der Toolchain | C/C++ Vorbereitung · **Rust/Go teilweise**: `protect` erzeugt dafür keine automatische Runtime |
+| **Installer** | `*.iss`, `*.wixproj` | Vorbereitete Kopie, Decoys, Helfer und Integrationsbericht | Signierung deiner MSI / DMG / deb / rpm | Vorbereitung |
 
 > [!NOTE]
-> Standardmäßig **startet Shield keinen externen Obfuskator**; `--execute` deckt nur `javascript-obfuscator` für Web/Electron ab. Die Konfigurationen in `configs/` sind Startpunkte, die du an deinen Build anpasst – keine garantierten Rezepte. Plattformspezifische Hinweise stehen in [`docs/platforms/`](docs/platforms/) (auf Französisch).
+> Standardmäßig **startet Shield keinen externen Obfuskator**; `--execute` deckt nur `javascript-obfuscator` für Web/Electron ab. Die Konfigurationen in `configs/` sind Startpunkte, die du an deinen Build anpasst – keine garantierten Rezepte. Plattformspezifische Hinweise stehen in [`docs/platforms/`](docs/platforms/) (auf Französisch). Generierte Helfer- und Identitätsdateien werden in der Wurzel der Kopie abgelegt und müssen in deinen Build eingeordnet/verbunden werden; die Sprache wird aus deinen echten Quellen erkannt (JS vs TS, Java vs Kotlin).
 
 ## CLI-Referenz
 
@@ -94,7 +94,7 @@ Ohne `--i-own-this-code` verweigert `protect` den Lauf. Die Ausgabe ist immer ei
 |---|---|
 | `shield.py init [--force]` | Legt `shield.config.json` im aktuellen Ordner an. |
 | `shield.py detect [PFAD]` | Erkennt die Projektplattform(en). |
-| `shield.py protect --config DATEI --project PFAD --i-own-this-code [--platform …] [--execute]` | Erstellt die gehärtete Kopie. Plattformen: `auto`, `web`, `android`, `ios`, `dotnet`, `electron`, `native`, `installer`. `--execute` startet zusätzlich `javascript-obfuscator`, wenn installiert. |
+| `shield.py protect --config DATEI --project PFAD --i-own-this-code [--platform …] [--execute] [--allow-local-obfuscator]` | Erstellt die gehärtete Kopie. Plattformen: `auto`, `web`, `android`, `ios`, `dotnet`, `electron`, `native`, `installer`. `--execute` startet zusätzlich `javascript-obfuscator`, wenn installiert. |
 | `shield.py verify PFAD` | Strukturprüfung einer vorbereiteten Kopie: Lecks privater Manifeste, Tool-Dateien, ungelöste `ENCRYPTED(`-Platzhalter, fehlender Report. |
 | `shield.py audit PFAD` | Prüfe eine vorbereitete Kopie: private Dateien, Debug-Artefakte, Secrets in Quellen/Konfigs, interne URLs und eingebettete Nutzerpfade. |
 | `shield.py compare VORHER NACHHER` | Vergleiche zwei Ordner (Dateien, Größe, sensible Literale, Decoys, Schutzdateien). |

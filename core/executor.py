@@ -2,10 +2,12 @@
 # -*- coding: utf-8 -*-
 """Optional execution of external obfuscators on the prepared copy.
 
-Shield stays dependency-free: tools are looked up on PATH (or in the project's
-node_modules/.bin) and started with subprocess. Nothing is downloaded. When a
-tool is missing, the copy is still prepared and the report tells the user which
-command to run.
+Shield stays dependency-free: tools are looked up on PATH first and started
+with subprocess. Nothing is downloaded. A javascript-obfuscator found inside
+the analysed project's node_modules/.bin is only executed when the caller
+explicitly allows it (execute_allow_local_bin / --allow-local-obfuscator),
+because that binary comes from the code under analysis. When a tool is
+missing, the copy is still prepared and the report gives the command to run.
 """
 
 import os
@@ -31,14 +33,24 @@ MANUAL_COMMANDS = {
 }
 
 
-def _find_js_obfuscator(project_root: Optional[Path]) -> Optional[List[str]]:
-    """Locate javascript-obfuscator on PATH or in the project's node_modules/.bin."""
+def _find_js_obfuscator(project_root: Optional[Path], allow_local_bin: bool = False) -> Optional[List[str]]:
+    """Locate javascript-obfuscator on PATH.
+
+    The project's own node_modules/.bin is only consulted when allow_local_bin
+    is set: executing a binary shipped by the analysed repository would run
+    that repository's code with the user's privileges.
+    """
     exe = shutil.which("javascript-obfuscator")
     if exe:
         return [exe]
-    if project_root is not None:
+    if allow_local_bin and project_root is not None:
         bin_dir = Path(project_root) / "node_modules" / ".bin"
-        for name in ("javascript-obfuscator", "javascript-obfuscator.cmd", "javascript-obfuscator.bat"):
+        names = (
+            ("javascript-obfuscator.cmd", "javascript-obfuscator.bat", "javascript-obfuscator.exe", "javascript-obfuscator")
+            if os.name == "nt"
+            else ("javascript-obfuscator", "javascript-obfuscator.cmd", "javascript-obfuscator.bat")
+        )
+        for name in names:
             candidate = bin_dir / name
             if candidate.is_file():
                 return [str(candidate)]
@@ -50,6 +62,17 @@ GENERATED_PREFIXES = ("legacy_credentials.", "shield_build_identity.", "shield_p
 
 def _is_generated_js(path: Path) -> bool:
     return path.name.startswith(GENERATED_PREFIXES)
+
+
+def _is_build_config_js(path: Path) -> bool:
+    """Build-tool config files (webpack.config.js, jest.config.js, …) are not
+    application bundles and must never be obfuscated by default."""
+    stem = path.name.lower()
+    for suffix in OBFUSCATABLE_SUFFIXES:
+        if stem.endswith(suffix):
+            stem = stem[: -len(suffix)]
+            break
+    return stem.endswith(".config") or stem in {"webpack", "vite", "rollup", "jest", "babel", "eslint", "tailwind", "postcss", "next", "nuxt", "astro", "svelte.config"}
 
 
 def _js_targets(output: Path, patterns=None) -> List[Path]:
@@ -66,8 +89,9 @@ def _js_targets(output: Path, patterns=None) -> List[Path]:
                     found.append(candidate)
         return sorted(set(found))
 
-    # Default: every JS file except Shield's own generated artefacts and decoys.
-    # Prefer setting obfuscate_targets/execute_targets to your final bundles.
+    # Default: every JS file except Shield's own generated artefacts, decoys
+    # and build-tool configs. Prefer setting obfuscate_targets/execute_targets
+    # to your final bundles.
     return sorted(
         path for path in output.rglob("*")
         if path.is_file()
@@ -75,10 +99,11 @@ def _js_targets(output: Path, patterns=None) -> List[Path]:
         and "node_modules" not in path.parts
         and "shield_decoys" not in path.parts
         and not _is_generated_js(path)
+        and not _is_build_config_js(path)
     )
 
 
-def execute_obfuscator(platform: str, output: Path, project_root: Optional[Path] = None, targets=None) -> dict:
+def execute_obfuscator(platform: str, output: Path, project_root: Optional[Path] = None, targets=None, allow_local_bin: bool = False) -> dict:
     """Try to run the external obfuscator for `platform` on the prepared copy.
 
     Returns a result dict with a status:
@@ -101,15 +126,15 @@ def execute_obfuscator(platform: str, output: Path, project_root: Optional[Path]
             "command": command_hint,
         }
 
-    tool = _find_js_obfuscator(project_root)
+    tool = _find_js_obfuscator(project_root, allow_local_bin=allow_local_bin)
     if tool is None:
         return {
             "status": "unavailable",
             "tool": "javascript-obfuscator",
             "processed": [],
             "failed": [],
-            "message": "javascript-obfuscator not found on PATH or in node_modules/.bin; nothing was executed.",
-            "command": "npm i -D javascript-obfuscator, then rerun protect --execute (or run: " + command_hint + ")",
+            "message": "javascript-obfuscator not found on PATH; nothing was executed (a copy inside the project's node_modules/.bin is ignored unless explicitly allowed).",
+            "command": "npm i -g javascript-obfuscator, or rerun with --allow-local-obfuscator for a local install (or run: " + command_hint + ")",
         }
 
     targets_found = _js_targets(output, targets)
@@ -136,13 +161,21 @@ def execute_obfuscator(platform: str, output: Path, project_root: Optional[Path]
             completed = subprocess.run(
                 cmd, cwd=str(output), capture_output=True, text=True, timeout=TIMEOUT_SECONDS
             )
-            if completed.returncode != 0 or not temp.is_file():
+            if completed.returncode != 0 or not temp.is_file() or temp.stat().st_size == 0:
                 detail = (completed.stderr or completed.stdout or "").strip().splitlines()
                 failed.append(f"{rel}: " + (detail[-1] if detail else f"exit code {completed.returncode}"))
                 if temp.exists():
                     temp.unlink()
                 continue
-            os.replace(temp, target)
+            backup = target.with_name(target.stem + ".shield-backup" + target.suffix)
+            shutil.copy2(target, backup)
+            try:
+                os.replace(temp, target)
+            except OSError:
+                os.replace(backup, target)
+                raise
+            else:
+                backup.unlink(missing_ok=True)
             processed.append(rel)
         except (OSError, subprocess.SubprocessError) as exc:
             failed.append(f"{rel}: {exc}")

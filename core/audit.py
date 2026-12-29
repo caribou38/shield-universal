@@ -17,7 +17,11 @@ import re
 from pathlib import Path
 from typing import List, Dict
 
-SOURCE_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".kt", ".java", ".swift", ".cs", ".cpp", ".cc", ".go", ".rs"}
+SOURCE_SUFFIXES = {
+    ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".kt", ".kts", ".java", ".swift",
+    ".cs", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hh", ".mm", ".go", ".rs", ".py",
+    ".html", ".htm", ".sh", ".bash", ".sql", ".md",
+}
 CONFIG_SUFFIXES = {
     ".json", ".yaml", ".yml", ".xml", ".properties", ".plist", ".ini", ".cfg",
     ".conf", ".toml", ".gradle", ".txt",
@@ -30,7 +34,9 @@ PRIVATE_FILE_NAMES = PRIVATE_FILES | {
     "credentials.json", "service-account.json", "service_account.json",
 }
 PRIVATE_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".mobileprovision", ".keytab", ".kdbx"}
-PRIVATE_DIRS = {".git", ".idea", ".vscode", "node_modules", "shield-universal", "listener", "client-sdk", ".venv", "venv"}
+UNIVERSAL_PRIVATE_DIRS = {".git", ".idea", ".vscode", "node_modules", ".venv", "venv"}
+ROOT_PRIVATE_DIRS = {"shield-universal", "listener", "client-sdk"}
+PRIVATE_DIRS = UNIVERSAL_PRIVATE_DIRS | ROOT_PRIVATE_DIRS
 DEBUG_EXTENSIONS = (".map", ".pdb", ".mdb", ".ids")
 DEBUG_DIR_SUFFIX = ".dSYM"
 
@@ -44,6 +50,8 @@ ADDITIONAL_SECRET_PATTERNS = (
     re.compile(r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}"),
     re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"xox[bpras]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"ya29\.[A-Za-z0-9_-]{10,}"),
+    re.compile(r"(?i)(?:aws_secret_access_key|aws_session_token)\s*[:=]\s*[\"']?[A-Za-z0-9/+=_-]{16,}"),
 )
 INTERNAL_URL_PATTERN = re.compile(
     r"https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|staging|dev\.|internal|test\.|qa\.)",
@@ -59,13 +67,16 @@ def is_env_private(name: str) -> bool:
 
 
 def is_private_file_name(name: str) -> bool:
-    """True for files that must never be copied into a prepared copy."""
+    """True for files that must never be copied into a prepared copy.
+
+    Key files are matched by exact well-known names (id_rsa, id_ed25519, …),
+    never by a broad `id_*` prefix: legitimate code such as `id_helper.ts`
+    must not be treated as private key material.
+    """
     lower = name.lower()
     if is_env_private(name):
         return True
     if lower in PRIVATE_FILE_NAMES:
-        return True
-    if lower.startswith("id_") and not lower.endswith(".pub"):
         return True
     return Path(name).suffix.lower() in PRIVATE_SUFFIXES
 
@@ -79,9 +90,9 @@ def is_generated_shield_path(path: Path, root: Path) -> bool:
     parts = rel.parts
     if not parts:
         return False
-    if parts[0] in ("shield_decoys", "shield_strings"):
-        return True
-    if parts[0] == "shield_artifacts" and len(parts) > 1:
+    # Only Shield's own generated filenames are skipped, wherever they live.
+    # A user file that merely sits in a `shield_decoys/` folder stays scannable.
+    if parts[0] in ("shield_artifacts", "shield_strings") and len(parts) > 1:
         return parts[1].startswith(GENERATED_PREFIXES)
     return len(parts) == 1 and parts[0].startswith(GENERATED_PREFIXES)
 
@@ -119,11 +130,15 @@ def audit_copy(output: Path) -> List[Dict]:
         current = Path(dirpath)
 
         # Prune (and report) private / debug-symbol directories once.
+        # Shield's own folders (listener/, client-sdk/, shield-universal/)
+        # are only private at the copy root — a user folder like src/listener/
+        # is application code. Generated decoys live at the root too.
+        is_root = current == output
         kept_dirs = []
         for dirname in dirnames:
-            if dirname == "shield_decoys":
+            if is_root and dirname == "shield_decoys":
                 continue
-            if dirname in PRIVATE_DIRS:
+            if dirname in UNIVERSAL_PRIVATE_DIRS or (is_root and dirname in ROOT_PRIVATE_DIRS):
                 findings.append(
                     _finding("high", _relative(current / dirname, output), None,
                              f"private directory shipped: {dirname}", "private-dir")

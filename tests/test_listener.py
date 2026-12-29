@@ -41,6 +41,22 @@ class ListenerTests(unittest.TestCase):
                 server.HITS_FILE, server.WEBHOOK_URL = old_file, old_webhook
                 server._recent.clear()
 
+    def test_dashboard_does_not_use_inner_html_for_hits(self):
+        page = (Path(__file__).resolve().parent.parent / "listener" / "static" / "dashboard.html").read_text(encoding="utf-8")
+        self.assertNotIn("innerHTML", page)
+        self.assertIn("textContent", page)
+
+    def test_empty_admin_token_never_authorizes(self):
+        import types
+
+        fake = types.SimpleNamespace(headers={})
+        old = server.ADMIN_TOKEN
+        try:
+            server.ADMIN_TOKEN = ""
+            self.assertFalse(server.Handler.authorized(fake))
+        finally:
+            server.ADMIN_TOKEN = old
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
 {
-  "project_name": "mon-app",
+  "project_name": "my-app",
   "platform": "auto",
   "output": "./shielded",
   "keep_original": true,
@@ -8,6 +8,7 @@
   "decoy_count": 12,
   "honeytoken_count": 5,
   "honeytoken_shape": "mixed",
+  "execute_targets": [],
   "watermark_id": null,
   "steps": {
     "server_side_audit": true,

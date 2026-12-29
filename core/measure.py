@@ -9,7 +9,7 @@ Pure standard library: no network, no external tools, no install.
 from pathlib import Path
 from typing import Dict
 
-from core.audit import SOURCE_SUFFIXES, SECRET_PATTERN, is_generated_shield_path
+from core.audit import ADDITIONAL_SECRET_PATTERNS, SOURCE_SUFFIXES, SECRET_PATTERN, is_generated_shield_path
 
 
 def measure_dir(path: Path) -> Dict:
@@ -30,6 +30,8 @@ def measure_dir(path: Path) -> Dict:
         except OSError:
             continue
         secret_count += len(SECRET_PATTERN.findall(text))
+        for pattern in ADDITIONAL_SECRET_PATTERNS:
+            secret_count += len(pattern.findall(text))
     decoy_count = sum(1 for p in files if "shield_decoys" in p.parts)
     honey_count = sum(
         1 for p in files

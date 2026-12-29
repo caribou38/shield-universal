@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2367ff?style=flat-square"></a>
   <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-16c9f5?style=flat-square">
   <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-0b0e0d?style=flat-square">
-  <img alt="Tests: 30 passing" src="https://img.shields.io/badge/tests-30%20passing-2ea043?style=flat-square">
+  <img alt="Tests: 42 passing" src="https://img.shields.io/badge/tests-42%20passing-2ea043?style=flat-square">
   <img alt="Platforms: 7" src="https://img.shields.io/badge/platforms-7-ff5c35?style=flat-square">
 </p>
 
@@ -58,7 +58,7 @@ python ~/tools/shield-universal/shield.py protect --project . --i-own-this-code 
 
 On Windows, replace `~/tools` with a local path; the commands are otherwise identical.
 Without `--i-own-this-code`, `protect` refuses to run. The output is always a subfolder of your project (`shielded/` by default).
-`--execute` never installs or downloads anything: Shield looks for `javascript-obfuscator` on `PATH` or in the project's `node_modules/.bin`, and the report lists the command for the other platforms.
+`--execute` never installs or downloads anything: Shield looks for `javascript-obfuscator` on `PATH` only; a local `node_modules/.bin` copy is trusted only with `--allow-local-obfuscator`. The report lists the command for the other platforms.
 
 ## What `protect` does
 
@@ -77,16 +77,16 @@ Without `--i-own-this-code`, `protect` refuses to run. The output is always a su
 
 | Platform | Detected from | What Shield prepares | External step | Status |
 |---|---|---|---|---|
-| **Web** | `package.json`, JS/TS files | Clean copy, TS/JS decoys, targeted secret replacement, `javascript-obfuscator.json`, runtime helpers | `javascript-obfuscator` (or `--execute`) | Ready |
-| **Electron** | `electron` in `package.json` | Same as Web, detected through dependencies | `javascript-obfuscator` (or `--execute`) + code signing | Ready |
-| **Android** | `build.gradle`, `AndroidManifest.xml` (nested projects included) | Kotlin decoys, `ShieldEnvironment.kt`, R8/ProGuard rules | R8 / ProGuard in Gradle | Ready |
-| **iOS / macOS** | `*.xcodeproj`, `Package.swift` | Swift decoys, `ShieldEnvironment.swift`, dSYM cleanup | Xcode stripping, private dSYM files | Ready |
-| **.NET** | `*.csproj`, `*.sln` | C# decoys, `ShieldEnvironment.cs`, `confuserex2.crproj` starter | ConfuserEx2 on the published assembly | Ready |
-| **Native** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++: decoy headers + decryption snippet. Rust/Go: decoys, identity constant and separate snippets | O-LLVM / Tigress or toolchain stripping | C/C++ ready · **Rust/Go partial**: `protect` does not generate an automatic runtime for them |
-| **Installers** | `*.iss`, `*.wixproj` | Prepared copy, decoys, helpers and integration report | Signing your MSI / DMG / deb / rpm | Ready |
+| **Web** | `package.json`, JS/TS files | Clean copy, TS/JS decoys, targeted secret replacement, `javascript-obfuscator.json`, runtime helpers | `javascript-obfuscator` (or `--execute`) | Preparation |
+| **Electron** | `electron` in `package.json` | Same as Web, detected through dependencies | `javascript-obfuscator` (or `--execute`) + code signing | Preparation |
+| **Android** | `build.gradle`, `AndroidManifest.xml` (nested projects included) | Kotlin decoys, `ShieldEnvironment.kt`, R8/ProGuard rules | R8 / ProGuard in Gradle | Preparation |
+| **iOS / macOS** | `*.xcodeproj`, `Package.swift` | Swift decoys, `ShieldEnvironment.swift`, dSYM cleanup | Xcode stripping, private dSYM files | Preparation |
+| **.NET** | `*.csproj`, `*.sln` | C# decoys, `ShieldEnvironment.cs`, `confuserex2.crproj` starter | ConfuserEx2 on the published assembly | Preparation |
+| **Native** | `CMakeLists.txt`, `Cargo.toml`, `go.mod` | C/C++: decoy headers + decryption snippet. Rust/Go: decoys, identity constant and separate snippets | O-LLVM / Tigress or toolchain stripping | C/C++ preparation · **Rust/Go partial**: `protect` does not generate an automatic runtime for them |
+| **Installers** | `*.iss`, `*.wixproj` | Prepared copy, decoys, helpers and integration report | Signing your MSI / DMG / deb / rpm | Preparation |
 
 > [!NOTE]
-> By default Shield **does not launch** any external obfuscator; `--execute` only covers `javascript-obfuscator` for Web/Electron. The bundled configs in `configs/` are starting points to adapt to your build, not guaranteed recipes. Per-platform notes live in [`docs/platforms/`](docs/platforms/) (currently in French).
+> By default Shield **does not launch** any external obfuscator; `--execute` only covers `javascript-obfuscator` for Web/Electron. The bundled configs in `configs/` are starting points to adapt to your build, not guaranteed recipes. Per-platform notes live in [`docs/platforms/`](docs/platforms/) (currently in French). Generated helpers and identity files are written at the copy root and must be placed/wired into your build; the language is detected from your real sources (JS vs TS, Java vs Kotlin).
 
 ## CLI reference
 
@@ -94,7 +94,7 @@ Without `--i-own-this-code`, `protect` refuses to run. The output is always a su
 |---|---|
 | `shield.py init [--force]` | Create `shield.config.json` in the current folder. |
 | `shield.py detect [PATH]` | Detect the project platform(s). |
-| `shield.py protect --config FILE --project PATH --i-own-this-code [--platform …] [--execute]` | Build the hardened copy. Platforms: `auto`, `web`, `android`, `ios`, `dotnet`, `electron`, `native`, `installer`. `--execute` also runs `javascript-obfuscator` when it is installed. |
+| `shield.py protect --config FILE --project PATH --i-own-this-code [--platform …] [--execute] [--allow-local-obfuscator]` | Build the hardened copy. Platforms: `auto`, `web`, `android`, `ios`, `dotnet`, `electron`, `native`, `installer`. `--execute` also runs `javascript-obfuscator` when it is installed. |
 | `shield.py verify PATH` | Structural check of a prepared copy: private-manifest leaks, stray tool files, unresolved `ENCRYPTED(` placeholders, missing report. |
 | `shield.py audit PATH` | Audit a prepared copy: private files, debug artefacts, secrets in source/config files, internal URLs and embedded user paths. |
 | `shield.py compare BEFORE AFTER` | Compare two directories (files, size, sensitive literals, decoys, protection files). |

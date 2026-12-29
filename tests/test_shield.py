@@ -386,6 +386,141 @@ class ShieldTests(unittest.TestCase):
             self.assertIn("hello decoy", (output / "shield_decoys" / "decoy.js").read_text(encoding="utf-8"))
             self.assertIn("hello bait", (output / "legacy_credentials.js").read_text(encoding="utf-8"))
 
+    def test_js_string_encryption_output_is_valid_javascript(self):
+        import shutil as _shutil
+
+        node = _shutil.which("node")
+        if not node:
+            self.skipTest("node not available")
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root)
+            (project / "package.json").write_text("{}")
+            secret = "sk_" + "live_" + "abcdefghijklmnopqrstuvwx"
+            (project / "app.js").write_text(f'const k = "{secret}";\n')
+            # A secret embedded in a longer string must not be rewritten.
+            (project / "url.js").write_text(f'const u = "https://example.com/{secret}";\n')
+            config = {"platform": "web", "output": "./shielded", "clean": True,
+                      "decoy_count": 1, "honeytoken_count": 1,
+                      "steps": {"string_encryption": True, "watermark": False,
+                                "honeytokens": False, "audit": False}}
+            self.assertTrue(protect_project(config, project))
+            output = project / "shielded"
+            text = (output / "app.js").read_text(encoding="utf-8")
+            self.assertIn('const k = shieldDec("', text)
+            self.assertNotIn(f'"{secret}"', text)
+            self.assertIn(secret, (output / "url.js").read_text(encoding="utf-8"))
+            self.assertTrue((output / "shield_strings.js").exists())
+            self.assertFalse((output / "shield_strings.ts").exists())
+            check_file = output / "check.mjs"
+            check_file.write_text(text, encoding="utf-8")
+            result = subprocess.run([node, "--check", str(check_file)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_clean_refuses_unmarked_existing_folder(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root)
+            (project / "package.json").write_text("{}")
+            victim = project / "src"
+            victim.mkdir()
+            (victim / "keep.txt").write_text("user data")
+            config = {"platform": "web", "output": "./src", "clean": True,
+                      "decoy_count": 1, "honeytoken_count": 1, "steps": {"watermark": False}}
+            self.assertFalse(protect_project(config, project))
+            self.assertEqual((victim / "keep.txt").read_text(encoding="utf-8"), "user data")
+
+    def test_electron_package_detects_as_electron_only(self):
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "package.json").write_text(json.dumps({"devDependencies": {"electron": "1.0.0"}}))
+            self.assertEqual([item[0] for item in detect_project(root)], ["electron"])
+
+    def test_android_java_project_gets_java_artifacts(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root)
+            (project / "build.gradle").write_text("plugins {}\n")
+            (project / "Main.java").write_text("public class Main {}\n")
+            config = {"platform": "android", "output": "./shielded", "clean": True,
+                      "decoy_count": 1, "honeytoken_count": 1,
+                      "steps": {"watermark": True, "string_encryption": False}}
+            self.assertTrue(protect_project(config, project))
+            output = project / "shielded"
+            self.assertTrue((output / "shield_protection.java").exists())
+            self.assertTrue((output / "legacy_credentials.java").exists())
+            self.assertTrue((output / "shield_build_identity.java").exists())
+            self.assertTrue(list((output / "shield_decoys").glob("*.java")))
+
+    def test_web_js_project_gets_js_decoys(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root)
+            (project / "package.json").write_text("{}")
+            (project / "app.js").write_text("console.log(1);\n")
+            config = {"platform": "web", "output": "./shielded", "clean": True,
+                      "decoy_count": 1, "honeytoken_count": 1, "steps": {"watermark": False}}
+            self.assertTrue(protect_project(config, project))
+            output = project / "shielded"
+            self.assertTrue((output / "shield_decoys" / "index.js").exists())
+            self.assertTrue((output / "shield_protection.js").exists())
+            protection = (output / "shield_protection.js").read_text(encoding="utf-8")
+            self.assertNotIn("string[]", protection)
+
+    def test_execute_default_excludes_build_configs(self):
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bindir:
+            _install_fake_obfuscator(Path(bindir))
+            output = Path(root)
+            (output / "app.js").write_text("console.log('hello app');\n")
+            (output / "webpack.config.js").write_text("console.log('hello config');\n")
+            with mock.patch.dict(os.environ, {"PATH": bindir + os.pathsep + os.environ.get("PATH", "")}):
+                result = execute_obfuscator("web", output, output)
+            self.assertEqual(result["processed"], ["app.js"])
+            self.assertIn("hello config", (output / "webpack.config.js").read_text(encoding="utf-8"))
+
+    def test_execute_ignores_local_bin_by_default(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root)
+            (project / "package.json").write_text("{}")
+            (project / "app.js").write_text("console.log('hello');\n")
+            bin_dir = project / "node_modules" / ".bin"
+            bin_dir.mkdir(parents=True)
+            _install_fake_obfuscator(bin_dir)
+            config = {"platform": "web", "output": "./shielded", "clean": True,
+                      "decoy_count": 1, "honeytoken_count": 1,
+                      "steps": {"string_encryption": False, "watermark": False, "execute": True}}
+            with mock.patch.dict(os.environ, {"PATH": ""}):
+                self.assertTrue(protect_project(config, project))
+            report = (project / "shielded" / "shield-report.md").read_text(encoding="utf-8")
+            self.assertIn("not found on PATH", report)
+            self.assertEqual((project / "shielded" / "app.js").read_text(encoding="utf-8"), "console.log('hello');\n")
+
+    def test_verify_detects_debug_and_unwired_shielddec(self):
+        from core.protector import verify_output
+
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root)
+            (output / "shield-report.md").write_text("report")
+            (output / "app.js.map").write_text("{}")
+            (output / "app.js").write_text('const k = shieldDec("abc");\n')
+            failures = verify_output(output)
+            self.assertTrue(any("debug artefact" in f for f in failures))
+            self.assertTrue(any("shieldDec used without" in f for f in failures))
+
+    def test_audit_does_not_flag_id_prefixed_user_files(self):
+        from core.audit import audit_copy
+
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root)
+            (output / "shield-report.md").write_text("report")
+            (output / "id_helper.ts").write_text("export const x = 1;\n")
+            (output / "id_rsa").write_text("not copied in real runs")
+            findings = audit_copy(output)
+            self.assertFalse(any(f["file"] == "id_helper.ts" for f in findings))
+            self.assertTrue(any(f["file"] == "id_rsa" and f["rule"] == "private-file" for f in findings))
+
+    def test_decoy_count_zero_is_rejected(self):
+        from core.decoys import generate_decoys
+
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaises(ValueError):
+                generate_decoys("js", 0, str(Path(root) / "out"))
+
 
 if __name__ == "__main__":
     unittest.main()

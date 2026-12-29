@@ -15,7 +15,10 @@ from pathlib import Path
 HOST = os.getenv("LISTENER_HOST", "127.0.0.1")
 PORT = int(os.getenv("LISTENER_PORT", "8080"))
 HITS_FILE = Path(os.getenv("HITS_FILE", "hits.json"))
-ADMIN_TOKEN = os.getenv("LISTENER_ADMIN_TOKEN", secrets.token_urlsafe(24))
+_env_token = (os.getenv("LISTENER_ADMIN_TOKEN") or "").strip()
+# An explicitly empty token must never mean "no authentication": generate one.
+ADMIN_TOKEN = _env_token or secrets.token_urlsafe(24)
+TOKEN_WAS_GENERATED = not _env_token
 WEBHOOK_URL = os.getenv("HONEYTOKEN_WEBHOOK", "")
 MAX_BODY = 16_384
 _recent = {}
@@ -74,7 +77,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def authorized(self):
-        return hmac.compare_digest(self.headers.get("X-Admin-Token", ""), ADMIN_TOKEN)
+        if not ADMIN_TOKEN:
+            return False
+        supplied = (self.headers.get("X-Admin-Token", "") or "").encode("utf-8", "ignore")
+        return hmac.compare_digest(supplied, ADMIN_TOKEN.encode("utf-8"))
 
     def do_POST(self):
         if self.path != "/api/hit":
@@ -119,5 +125,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"shield-listener: http://{HOST}:{PORT} ; token admin: {ADMIN_TOKEN}")
+    if TOKEN_WAS_GENERATED:
+        print(f"shield-listener: http://{HOST}:{PORT} ; generated admin token: {ADMIN_TOKEN}")
+    else:
+        print(f"shield-listener: http://{HOST}:{PORT} ; admin token: configured")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

@@ -2,28 +2,34 @@
 # -*- coding: utf-8 -*-
 """
 core/watermark.py
-Watermarking / fingerprinting par build.
-Insère un identifiant unique dans le build pour tracer la source d'une fuite.
+Per-build watermark / fingerprint.
+
+Inserts a unique identifier into a build to trace a leak source. The
+identifier is interpolated into generated source code and comments, so it is
+validated strictly: anything outside a safe character set is replaced by a
+random token instead of being trusted (no quotes, newlines or comment breaks).
 """
 
-import hashlib
+import re
 import secrets
 from pathlib import Path
 from typing import Optional
 
+SAFE_ID = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
+
 
 def generate_watermark(build_id: Optional[str] = None) -> str:
-    if not build_id:
-        build_id = secrets.token_hex(8)
-    return build_id
+    if build_id and SAFE_ID.fullmatch(str(build_id).strip()):
+        return str(build_id).strip()
+    return secrets.token_hex(8)
 
 
 def embed_watermark(config: dict, target_files: list, watermark_id: Optional[str] = None) -> str:
     """
-    Insère un watermark dans les fichiers cibles.
-    Retourne l'ID de watermark utilisé.
+    Insert a watermark at the top of the target files.
+    Returns the watermark ID used.
     """
-    wid = watermark_id or generate_watermark()
+    wid = generate_watermark(watermark_id)
     marker = f"// SHIELD_WATERMARK:{wid}"
     for fpath in target_files:
         p = Path(fpath)
@@ -31,11 +37,8 @@ def embed_watermark(config: dict, target_files: list, watermark_id: Optional[str
             continue
         content = p.read_text(encoding="utf-8", errors="ignore")
         if marker not in content:
-            # Insère en haut du fichier (après la ligne shebang si présente)
             lines = content.splitlines()
-            insert_at = 0
-            if lines and lines[0].startswith("#!"):
-                insert_at = 1
+            insert_at = 1 if lines and lines[0].startswith("#!") else 0
             lines.insert(insert_at, marker)
             p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"[+] Watermark {wid} inserted in {len(target_files)} file(s).")

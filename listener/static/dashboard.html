@@ -1,1 +1,43 @@
-<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Shield Listener</title><style>body{font:16px system-ui;background:#10151d;color:#e8edf3;max-width:1100px;margin:2rem auto;padding:0 1rem}input,button{padding:.6rem}table{width:100%;border-collapse:collapse;margin-top:1rem}td,th{padding:.6rem;border-bottom:1px solid #384657;text-align:left}code{color:#8bd5ff}.muted{color:#9baabd}</style><h1>Shield Listener</h1><p class="muted">Aucun token en clair n'est conservé : seules leurs empreintes SHA-256 sont stockées.</p><input id="token" type="password" placeholder="Token administrateur" autocomplete="off"><button id="load">Charger</button><p id="stats"></p><table><thead><tr><th>Date</th><th>ID</th><th>Type</th><th>IP</th></tr></thead><tbody id="hits"></tbody></table><script>const $=id=>document.getElementById(id);$('load').onclick=async()=>{const headers={'X-Admin-Token':$('token').value};const response=await fetch('/api/hits',{headers});if(!response.ok){$('stats').textContent='Accès refusé';return}const data=await response.json();$('stats').textContent=`${data.count} signalement(s)`;$('hits').innerHTML=data.hits.reverse().map(h=>`<tr><td>${new Date(h.timestamp).toLocaleString()}</td><td><code>${h.token_id}</code></td><td>${h.shape}</td><td>${h.ip}</td></tr>`).join('')};</script></html>
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Shield Listener</title>
+<style>body{font:16px system-ui;background:#10151d;color:#e8edf3;max-width:1100px;margin:2rem auto;padding:0 1rem}input,button{padding:.6rem}table{width:100%;border-collapse:collapse;margin-top:1rem}td,th{padding:.6rem;border-bottom:1px solid #384657;text-align:left}code{color:#8bd5ff}.muted{color:#9baabd}</style>
+<h1>Shield Listener</h1>
+<p class="muted">Aucun token en clair n'est conservé : seules leurs empreintes SHA-256 sont stockées.</p>
+<input id="token" type="password" placeholder="Token administrateur" autocomplete="off">
+<button id="load">Charger</button>
+<p id="stats"></p>
+<table>
+  <thead><tr><th>Date</th><th>ID</th><th>Type</th><th>IP</th></tr></thead>
+  <tbody id="hits"></tbody>
+</table>
+<script>
+const $ = id => document.getElementById(id);
+function cell(text) {
+  const td = document.createElement('td');
+  td.textContent = text == null ? '' : String(text);
+  return td;
+}
+$('load').onclick = async () => {
+  const headers = {'X-Admin-Token': $('token').value};
+  const response = await fetch('/api/hits', {headers});
+  if (!response.ok) { $('stats').textContent = 'Accès refusé'; return; }
+  const data = await response.json();
+  $('stats').textContent = data.count + ' signalement(s)';
+  const body = $('hits');
+  body.replaceChildren();
+  // textContent only: hit fields are attacker-controlled (unauthenticated
+  // POSTs) and must never be inserted as markup on the admin page.
+  for (const h of [...data.hits].reverse()) {
+    const tr = document.createElement('tr');
+    tr.appendChild(cell(new Date(h.timestamp).toLocaleString()));
+    tr.appendChild(cell(h.token_id));
+    tr.appendChild(cell(h.shape));
+    tr.appendChild(cell(h.ip));
+    body.appendChild(tr);
+  }
+};
+</script>
+</html>

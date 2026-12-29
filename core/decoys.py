@@ -59,6 +59,8 @@ def generate_decoys(lang: str, count: int, out: str, seed: int = 7) -> None:
     Génère `count` modules leurres dans le dossier `out`.
     Affiche aussi les instructions d'intégration.
     """
+    if count < 1:
+        raise ValueError("decoy count must be at least 1")
     rnd = random.Random(seed)
     names = _make_names(count, rnd)
     out_path = Path(out)

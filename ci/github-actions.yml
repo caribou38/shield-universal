@@ -1,3 +1,6 @@
+# Starting template: copy to .github/workflows/ in a project you own.
+# It expects the shield-universal repository checked out in ./shield-universal
+# (add a second checkout step, or pip install shield-universal and use `shield`).
 name: shield-protect
 
 on:
@@ -13,12 +16,16 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Préparer la copie durcie
+      - name: Prepare the hardened copy
         run: |
           python shield-universal/shield.py init --force
           python shield-universal/shield.py detect .
           python shield-universal/shield.py protect --config shield.config.json --project . --i-own-this-code --platform auto
-      - name: Archiver uniquement la copie préparée
+      - name: Verify structure and audit the copy (fails on findings)
+        run: |
+          python shield-universal/shield.py verify ./shielded
+          python shield-universal/shield.py audit ./shielded
+      - name: Archive only the prepared copy
         uses: actions/upload-artifact@v7
         with:
           name: shielded-build

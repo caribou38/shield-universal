@@ -10,7 +10,7 @@ except ImportError:
 
 class InstallerPlatform(BasePlatform):
     def strip_free_wins(self) -> list:
-        return []
+        return ["*.map", "*.pdb", "*.mdb", "*.ids"]
 
     def obfuscate(self) -> list:
         return ["Sign the final installer with your code-signing certificate"]
