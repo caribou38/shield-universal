@@ -2,37 +2,36 @@
 # -*- coding: utf-8 -*-
 """
 platforms/base.py
-Classe de base pour toutes les plateformes.
+Base descriptors for platform toolchains.
+
+These classes are intentionally non-destructive: they describe artefacts to
+remove, commands to run and starter configs. The actual copy/cleanup work on
+the prepared copy is done by core/protector.py, so calling these helpers on
+an original project can never delete or rewrite your sources.
 """
 
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import List
 
 
 class BasePlatform(ABC):
-    def __init__(self, config: dict):
-        self.config = config
-        self.output = Path(config.get("output", "./shielded")) if hasattr(__import__('pathlib').pathlib, 'Path') else None
+    def __init__(self, config: dict = None):
+        self.config = config or {}
+        self.output = Path(self.config.get("output", "./shielded"))
 
     @abstractmethod
     def strip_free_wins(self) -> List[str]:
-        """Supprime les source maps, symboles de debug, metadata."""
-        pass
+        """Artefact patterns the protector removes from the prepared copy."""
 
     @abstractmethod
     def obfuscate(self) -> List[str]:
-        """Applique l'obfuscation spécifique à la plateforme."""
-        pass
+        """External obfuscation commands, left for the user's toolchain."""
 
     @abstractmethod
     def inject_runtime_protections(self) -> List[str]:
-        """Injecte anti-tamper, anti-debug, contrôle d'intégrité."""
-        pass
+        """Runtime helpers wired by the protector (usually none on its own)."""
 
     @abstractmethod
     def generate_build_config(self) -> dict:
-        """Génère le fichier de configuration de build (ex: proguard, webpack...)."""
-        pass
-
-
-from pathlib import Path
+        """Starter build configuration dict (tool + config + note)."""

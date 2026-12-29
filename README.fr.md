@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="Licence : MIT" src="https://img.shields.io/badge/license-MIT-2367ff?style=flat-square"></a>
   <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-16c9f5?style=flat-square">
   <img alt="Zéro dépendance" src="https://img.shields.io/badge/dependencies-0-0b0e0d?style=flat-square">
-  <img alt="Tests : 17 réussis" src="https://img.shields.io/badge/tests-23%20passing-2ea043?style=flat-square">
+  <img alt="Tests : 30 réussis" src="https://img.shields.io/badge/tests-30%20passing-2ea043?style=flat-square">
   <img alt="Plateformes : 7" src="https://img.shields.io/badge/platforms-7-ff5c35?style=flat-square">
 </p>
 
@@ -96,6 +96,8 @@ Sans `--i-own-this-code`, `protect` refuse de s'exécuter. La sortie est toujour
 | `shield.py detect [CHEMIN]` | Détecte la ou les plateformes du projet. |
 | `shield.py protect --config FICHIER --project CHEMIN --i-own-this-code [--platform …] [--execute]` | Construit la copie durcie. Plateformes : `auto`, `web`, `android`, `ios`, `dotnet`, `electron`, `native`, `installer`. `--execute` lance aussi `javascript-obfuscator` s'il est installé. |
 | `shield.py verify CHEMIN` | Contrôle structurel d'une copie préparée : fuites de manifestes privés, fichiers de l'outil, placeholders `ENCRYPTED(` non résolus, rapport absent. |
+| `shield.py audit CHEMIN` | Audite une copie préparée : fichiers privés, artefacts de debug, secrets dans les sources/configs, URLs internes et chemins utilisateur intégrés. |
+| `shield.py compare AVANT APRES` | Compare deux dossiers (fichiers, taille, littéraux sensibles, leurres, fichiers de protection). |
 | `shield.py encrypt --lang LANG --string S [--file F]` | Affiche les chaînes chiffrées et un snippet de déchiffrement. Langages : `js`, `ts`, `python`, `java`, `kotlin`, `swift`, `csharp`, `cpp`, `go`, `rust`. |
 | `shield.py decoys --lang LANG --count N --out DOSSIER [--seed S]` | Génère des modules leurres dans un dossier vide. |
 | `shield.py honeytokens --shape FORME --count N [--out FICHIER]` | Génère des honeytokens invalides. Formes : `aws`, `stripe-like`, `jwt-like`, `generic`, `firebase`, `azure`, `gcp`, `mixed`, ou une liste séparée par des virgules. |
@@ -125,6 +127,7 @@ Sans `--i-own-this-code`, `protect` refuse de s'exécuter. La sortie est toujour
     "anti_debug": true,
     "watermark": true,
     "integrity_check": true,
+    "audit": true,
     "execute": false
   }
 }
@@ -139,6 +142,8 @@ Sans `--i-own-this-code`, `protect` refuse de s'exécuter. La sortie est toujour
 | `decoy_count` / `honeytoken_count` | Nombre de modules leurres et de jetons plantés. |
 | `honeytoken_shape` | Forme(s) utilisée(s) par `protect` : un nom, une liste séparée par des virgules, ou `mixed` (par défaut, parcourt toutes les formes). |
 | `execute` | Sous `steps`. Désactivé par défaut. Lance `javascript-obfuscator` sur les fichiers `.js` de la copie s'il est installé. |
+| `audit` | Sous `steps`. Activé par défaut. Scanne la copie : fichiers privés, artefacts de debug, secrets dans sources/configs, URLs internes et chemins utilisateur intégrés. |
+| `execute_targets` | Liste optionnelle de globs à la racine (ex. `["dist/**/*.js"]`) pour limiter `--execute` aux bundles finaux. Par défaut, leurres et artefacts Shield sont exclus. |
 | `steps.*` | Active ou désactive chaque étape. |
 
 ## Vérification et tests
@@ -160,6 +165,8 @@ shield-universal/
 ├── core/
 │   ├── detector.py           # Détection de plateforme (récursive, profondeur limitée)
 │   ├── protector.py          # Orchestration, rapport, verify_output
+│   ├── audit.py              # Scan des artefacts sensibles (fichiers privés, debug, secrets)
+│   ├── measure.py            # Statistiques de copie et comparaison avant/après
 │   ├── executor.py           # Exécution optionnelle de javascript-obfuscator (--execute)
 │   ├── decoys.py             # Générateurs de leurres multi-langages
 │   ├── string_encryptor.py   # Snippets XOR (10 langages)

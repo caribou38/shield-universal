@@ -22,6 +22,25 @@ class ListenerTests(unittest.TestCase):
                 server.HITS_FILE, server.WEBHOOK_URL = old_file, old_webhook
                 server._recent.clear()
 
+    def test_rate_limit_and_recent_pruning(self):
+        import time
+
+        with tempfile.TemporaryDirectory() as root:
+            old_file, old_webhook = server.HITS_FILE, server.WEBHOOK_URL
+            server.HITS_FILE = Path(root) / "hits.json"
+            server.WEBHOOK_URL = ""
+            server._recent.clear()
+            try:
+                server.record_hit({"token_id": "ht-1", "token": "x"}, "203.0.113.1", "test")
+                with self.assertRaises(ValueError):
+                    server.record_hit({"token_id": "ht-2", "token": "x"}, "203.0.113.1", "test")
+                server._recent["198.51.100.9"] = time.monotonic() - 3600
+                server.record_hit({"token_id": "ht-3", "token": "x"}, "203.0.113.2", "test")
+                self.assertNotIn("198.51.100.9", server._recent)
+            finally:
+                server.HITS_FILE, server.WEBHOOK_URL = old_file, old_webhook
+                server._recent.clear()
+
 
 if __name__ == "__main__":
     unittest.main()

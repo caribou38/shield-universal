@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="Lizenz: MIT" src="https://img.shields.io/badge/license-MIT-2367ff?style=flat-square"></a>
   <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-16c9f5?style=flat-square">
   <img alt="Keine Abhängigkeiten" src="https://img.shields.io/badge/dependencies-0-0b0e0d?style=flat-square">
-  <img alt="Tests: 17 bestanden" src="https://img.shields.io/badge/tests-23%20passing-2ea043?style=flat-square">
+  <img alt="Tests: 30 bestanden" src="https://img.shields.io/badge/tests-30%20passing-2ea043?style=flat-square">
   <img alt="Plattformen: 7" src="https://img.shields.io/badge/platforms-7-ff5c35?style=flat-square">
 </p>
 
@@ -96,6 +96,8 @@ Ohne `--i-own-this-code` verweigert `protect` den Lauf. Die Ausgabe ist immer ei
 | `shield.py detect [PFAD]` | Erkennt die Projektplattform(en). |
 | `shield.py protect --config DATEI --project PFAD --i-own-this-code [--platform …] [--execute]` | Erstellt die gehärtete Kopie. Plattformen: `auto`, `web`, `android`, `ios`, `dotnet`, `electron`, `native`, `installer`. `--execute` startet zusätzlich `javascript-obfuscator`, wenn installiert. |
 | `shield.py verify PFAD` | Strukturprüfung einer vorbereiteten Kopie: Lecks privater Manifeste, Tool-Dateien, ungelöste `ENCRYPTED(`-Platzhalter, fehlender Report. |
+| `shield.py audit PFAD` | Prüfe eine vorbereitete Kopie: private Dateien, Debug-Artefakte, Secrets in Quellen/Konfigs, interne URLs und eingebettete Nutzerpfade. |
+| `shield.py compare VORHER NACHHER` | Vergleiche zwei Ordner (Dateien, Größe, sensible Literale, Decoys, Schutzdateien). |
 | `shield.py encrypt --lang LANG --string S [--file F]` | Gibt verschlüsselte Strings und ein Entschlüsselungs-Snippet aus. Sprachen: `js`, `ts`, `python`, `java`, `kotlin`, `swift`, `csharp`, `cpp`, `go`, `rust`. |
 | `shield.py decoys --lang LANG --count N --out ORDNER [--seed S]` | Erzeugt Decoy-Module in einem leeren Ordner. |
 | `shield.py honeytokens --shape FORM --count N [--out DATEI]` | Erzeugt ungültige Honeytokens. Formen: `aws`, `stripe-like`, `jwt-like`, `generic`, `firebase`, `azure`, `gcp`, `mixed` oder eine kommagetrennte Liste. |
@@ -125,6 +127,7 @@ Ohne `--i-own-this-code` verweigert `protect` den Lauf. Die Ausgabe ist immer ei
     "anti_debug": true,
     "watermark": true,
     "integrity_check": true,
+    "audit": true,
     "execute": false
   }
 }
@@ -139,6 +142,8 @@ Ohne `--i-own-this-code` verweigert `protect` den Lauf. Die Ausgabe ist immer ei
 | `decoy_count` / `honeytoken_count` | Anzahl der Decoy-Module und gepflanzten Token. |
 | `honeytoken_shape` | Von `protect` verwendete Form(en): ein Name, eine kommagetrennte Liste oder `mixed` (Standard, durchläuft alle Formen). |
 | `execute` | Unter `steps`. Standardmäßig aus. Startet `javascript-obfuscator` auf den `.js`-Dateien der Kopie, wenn installiert. |
+| `audit` | Unter `steps`. Standardmäßig an. Scannt die Kopie auf private Dateien, Debug-Artefakte, Secrets in Quellen/Konfigs, interne URLs und eingebettete Nutzerpfade. |
+| `execute_targets` | Optionale Glob-Liste auf oberster Ebene (z. B. `["dist/**/*.js"]`) begrenzt `--execute` auf die finalen Bundles. Standardmäßig sind Decoys und Shield-Artefakte ausgeschlossen. |
 | `steps.*` | Einzelne Schritte ein- oder ausschalten. |
 
 ## Prüfung und Tests
@@ -160,6 +165,8 @@ shield-universal/
 ├── core/
 │   ├── detector.py           # Plattformerkennung (rekursiv, tiefenbegrenzt)
 │   ├── protector.py          # Orchestrierung, Report, verify_output
+│   ├── audit.py              # Scan auf sensible Artefakte (private Dateien, Debug, Secrets)
+│   ├── measure.py            # Kopiestatistik und Vorher/Nachher-Vergleich
 │   ├── executor.py           # Optionale Ausführung von javascript-obfuscator (--execute)
 │   ├── decoys.py             # Decoy-Generatoren für mehrere Sprachen
 │   ├── string_encryptor.py   # XOR-Snippets (10 Sprachen)

@@ -45,14 +45,40 @@ def _find_js_obfuscator(project_root: Optional[Path]) -> Optional[List[str]]:
     return None
 
 
-def _js_targets(output: Path) -> List[Path]:
+GENERATED_PREFIXES = ("legacy_credentials.", "shield_build_identity.", "shield_protection.", "shield_strings.")
+
+
+def _is_generated_js(path: Path) -> bool:
+    return path.name.startswith(GENERATED_PREFIXES)
+
+
+def _js_targets(output: Path, patterns=None) -> List[Path]:
+    output = Path(output)
+    if patterns:
+        found = []
+        for pattern in patterns:
+            for candidate in output.glob(str(pattern)):
+                if (
+                    candidate.is_file()
+                    and candidate.suffix.lower() in OBFUSCATABLE_SUFFIXES
+                    and "node_modules" not in candidate.parts
+                ):
+                    found.append(candidate)
+        return sorted(set(found))
+
+    # Default: every JS file except Shield's own generated artefacts and decoys.
+    # Prefer setting obfuscate_targets/execute_targets to your final bundles.
     return sorted(
         path for path in output.rglob("*")
-        if path.is_file() and path.suffix in OBFUSCATABLE_SUFFIXES and "node_modules" not in path.parts
+        if path.is_file()
+        and path.suffix.lower() in OBFUSCATABLE_SUFFIXES
+        and "node_modules" not in path.parts
+        and "shield_decoys" not in path.parts
+        and not _is_generated_js(path)
     )
 
 
-def execute_obfuscator(platform: str, output: Path, project_root: Optional[Path] = None) -> dict:
+def execute_obfuscator(platform: str, output: Path, project_root: Optional[Path] = None, targets=None) -> dict:
     """Try to run the external obfuscator for `platform` on the prepared copy.
 
     Returns a result dict with a status:
@@ -86,8 +112,8 @@ def execute_obfuscator(platform: str, output: Path, project_root: Optional[Path]
             "command": "npm i -D javascript-obfuscator, then rerun protect --execute (or run: " + command_hint + ")",
         }
 
-    targets = _js_targets(output)
-    if not targets:
+    targets_found = _js_targets(output, targets)
+    if not targets_found:
         return {
             "status": "skipped",
             "tool": "javascript-obfuscator",
@@ -100,7 +126,7 @@ def execute_obfuscator(platform: str, output: Path, project_root: Optional[Path]
     config = output / JS_CONFIG
     processed: List[str] = []
     failed: List[str] = []
-    for target in targets:
+    for target in targets_found:
         rel = target.relative_to(output).as_posix()
         temp = target.with_name(target.stem + TEMP_SUFFIX)
         cmd = list(tool) + [str(target), "--output", str(temp)]

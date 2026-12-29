@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="Licenza: MIT" src="https://img.shields.io/badge/license-MIT-2367ff?style=flat-square"></a>
   <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-16c9f5?style=flat-square">
   <img alt="Zero dipendenze" src="https://img.shields.io/badge/dependencies-0-0b0e0d?style=flat-square">
-  <img alt="Test: 17 superati" src="https://img.shields.io/badge/tests-23%20passing-2ea043?style=flat-square">
+  <img alt="Test: 30 superati" src="https://img.shields.io/badge/tests-30%20passing-2ea043?style=flat-square">
   <img alt="Piattaforme: 7" src="https://img.shields.io/badge/platforms-7-ff5c35?style=flat-square">
 </p>
 
@@ -96,6 +96,8 @@ Senza `--i-own-this-code`, `protect` rifiuta di partire. L'output è sempre una 
 | `shield.py detect [PERCORSO]` | Rileva la o le piattaforme del progetto. |
 | `shield.py protect --config FILE --project PERCORSO --i-own-this-code [--platform …] [--execute]` | Costruisce la copia rafforzata. Piattaforme: `auto`, `web`, `android`, `ios`, `dotnet`, `electron`, `native`, `installer`. `--execute` lancia anche `javascript-obfuscator` se installato. |
 | `shield.py verify PERCORSO` | Controllo strutturale di una copia preparata: perdite di manifest privati, file dello strumento, placeholder `ENCRYPTED(` non risolti, report mancante. |
+| `shield.py audit PERCORSO` | Controlla una copia preparata: file privati, artefatti di debug, segreti in sorgenti/config, URL interni e percorsi utente incorporati. |
+| `shield.py compare PRIMA DOPO` | Confronta due cartelle (file, dimensione, letterali sensibili, esche, file di protezione). |
 | `shield.py encrypt --lang LANG --string S [--file F]` | Stampa stringhe cifrate e uno snippet di decifratura. Linguaggi: `js`, `ts`, `python`, `java`, `kotlin`, `swift`, `csharp`, `cpp`, `go`, `rust`. |
 | `shield.py decoys --lang LANG --count N --out DIR [--seed S]` | Genera moduli esca in una cartella vuota. |
 | `shield.py honeytokens --shape FORMA --count N [--out FILE]` | Genera honeytoken non validi. Forme: `aws`, `stripe-like`, `jwt-like`, `generic`, `firebase`, `azure`, `gcp`, `mixed`, o un elenco separato da virgole. |
@@ -125,6 +127,7 @@ Senza `--i-own-this-code`, `protect` rifiuta di partire. L'output è sempre una 
     "anti_debug": true,
     "watermark": true,
     "integrity_check": true,
+    "audit": true,
     "execute": false
   }
 }
@@ -139,6 +142,8 @@ Senza `--i-own-this-code`, `protect` rifiuta di partire. L'output è sempre una 
 | `decoy_count` / `honeytoken_count` | Numero di moduli esca e di token inseriti. |
 | `honeytoken_shape` | Forma/e usata/e da `protect`: un nome, un elenco separato da virgole, o `mixed` (default, cicla su tutte le forme). |
 | `execute` | Sotto `steps`. Disattivato di default. Lancia `javascript-obfuscator` sui file `.js` della copia se installato. |
+| `audit` | Sotto `steps`. Attivato di default. Scansiona la copia: file privati, artefatti di debug, segreti in sorgenti/config, URL interni e percorsi utente incorporati. |
+| `execute_targets` | Elenco glob opzionale a livello radice (es. `["dist/**/*.js"]`) per limitare `--execute` ai bundle finali. Di default esche e artefatti Shield sono esclusi. |
 | `steps.*` | Attiva o disattiva singoli passi. |
 
 ## Verifica e test
@@ -160,6 +165,8 @@ shield-universal/
 ├── core/
 │   ├── detector.py           # Rilevamento piattaforma (ricorsivo, profondità limitata)
 │   ├── protector.py          # Orchestrazione, report, verify_output
+│   ├── audit.py              # Scansione artefatti sensibili (file privati, debug, segreti)
+│   ├── measure.py            # Statistiche copia e confronto prima/dopo
 │   ├── executor.py           # Esecuzione opzionale di javascript-obfuscator (--execute)
 │   ├── decoys.py             # Generatori di esche multi-linguaggio
 │   ├── string_encryptor.py   # Snippet XOR (10 linguaggi)

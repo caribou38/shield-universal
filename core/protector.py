@@ -2,13 +2,14 @@
 # -*- coding: utf-8 -*-
 """Prepare a hardened copy without ever modifying the project sources."""
 import json
+import os
 import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
 from core.anti_tamper import generate_anti_tamper
-from core.audit import audit_copy, render_audit
+from core.audit import audit_copy, is_private_file_name, render_audit
 from core.decoys import generate_decoys
 from core.detector import detect_project, native_language
 from core.executor import TEMP_SUFFIX, execute_obfuscator, execution_report_lines
@@ -97,7 +98,8 @@ def protect_project(config: dict, project_root: Path) -> bool:
 
     execution = None
     if steps.get("execute", False):
-        execution = execute_obfuscator(platform, output, project_root)
+        targets = config.get("obfuscate_targets") or config.get("execute_targets")
+        execution = execute_obfuscator(platform, output, project_root, targets=targets)
         for line in execution_report_lines(execution):
             print(f"[exec] {line}")
 
@@ -113,13 +115,31 @@ def protect_project(config: dict, project_root: Path) -> bool:
     return True
 
 
+def _is_ignored_name(name: str) -> bool:
+    return name in IGNORE_DIRS or name in IGNORE_FILES or is_private_file_name(name)
+
+
 def _copy_project(source: Path, destination: Path) -> None:
+    destination_resolved = destination.resolve()
+
+    def _ignore(directory, names):
+        ignored = []
+        for name in names:
+            candidate = Path(directory) / name
+            try:
+                resolved = candidate.resolve()
+            except OSError:
+                resolved = None
+            if resolved == destination_resolved or _is_ignored_name(name) or candidate.is_symlink():
+                ignored.append(name)
+        return ignored
+
     for item in source.iterdir():
-        if item.name in IGNORE_DIRS or item.name in IGNORE_FILES or item.name == destination.name:
+        if _is_ignored_name(item.name) or item.name == destination.name or item.is_symlink():
             continue
         target = destination / item.name
         if item.is_dir():
-            shutil.copytree(item, target, ignore=shutil.ignore_patterns(*IGNORE_DIRS, *IGNORE_FILES))
+            shutil.copytree(item, target, ignore=_ignore)
         elif item.is_file():
             shutil.copy2(item, target)
 
@@ -175,6 +195,20 @@ def _encrypt_project_strings(output: Path, language: str) -> int:
                     line = new_line
                     changed = True
         if changed:
+            # Wire shieldDec automatically so the copy still resolves; without
+            # this the rewritten call sites would reference an undefined name.
+            try:
+                is_snippet = path.resolve() == snippet_path.resolve()
+            except OSError:
+                is_snippet = False
+            text = "\n".join(lines)
+            already_wired = bool(re.search(r"import[^\n]*\bshieldDec\b", text) or re.search(r"function\s+shieldDec\b", text))
+            if not is_snippet and not already_wired:
+                rel = os.path.relpath(snippet_path.with_suffix(""), path.parent).replace(os.sep, "/")
+                if not rel.startswith("."):
+                    rel = "./" + rel
+                insert_at = 1 if lines and lines[0].startswith("#!") else 0
+                lines.insert(insert_at, f'import {{ shieldDec }} from "{rel}";')
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
             replaced += 1
     return replaced
@@ -261,8 +295,8 @@ def _write_report(output: Path, config: dict, language: str, runtime_name, water
     lines += [
         "",
         "## Copy statistics",
-        f"- Files: {stats.get('files', '-')}",
-        f"- Total size: {stats.get('size_bytes', '-')} bytes",
+        f"- Files (excluding this report): {stats.get('files', '-')}",
+        f"- Total size (excluding this report): {stats.get('size_bytes', '-')} bytes",
         f"- Source files: {stats.get('source_files', '-')}",
         f"- Sensitive literals remaining: {stats.get('sensitive_literals', '-')}",
         f"- Decoy files: {stats.get('decoy_files', '-')}",
@@ -274,7 +308,7 @@ def _write_report(output: Path, config: dict, language: str, runtime_name, water
         "",
         "## Before distributing",
         "1. Wire the decoys and the chosen protections from real entry points.",
-        "2. Review any literal replacement and import the decryption module if needed.",
+        "2. Review any literal replacement; JS/TS files are wired to `shieldDec` automatically, other languages need manual wiring of the generated snippet.",
         "3. Run the external obfuscator with the staged config if it did not run automatically.",
         "4. Compile, run your tests and check that the artefacts are really included.",
         "5. Keep symbols, source maps and private manifests out of public artefacts.", "",
@@ -290,13 +324,15 @@ def verify_output(output: Path) -> list:
     failures = []
     if not output.is_dir():
         return ["output folder missing"]
-    for forbidden in ("honeytokens.json", "watermark-builds.json", "hits.json", ".env", "shield-universal"):
+    for forbidden in ("honeytokens.json", "watermark-builds.json", "hits.json", "shield-universal"):
         if (output / forbidden).exists():
             failures.append(f"private artefact or tool present: {forbidden}")
     for path in output.rglob("*"):
         if not path.is_file():
             continue
-        if path.name.endswith(TEMP_SUFFIX):
+        if is_private_file_name(path.name):
+            failures.append(f"private file present: {path.relative_to(output).as_posix()}")
+        elif path.name.endswith(TEMP_SUFFIX):
             failures.append(f"leftover temporary file: {path.name}")
         elif path.suffix in SOURCE_SUFFIXES:
             text = path.read_text(encoding="utf-8", errors="ignore")

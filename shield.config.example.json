@@ -20,6 +20,7 @@
     "anti_debug": true,
     "watermark": true,
     "integrity_check": true,
+    "audit": true,
     "execute": false
   }
 }

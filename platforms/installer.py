@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-platforms/installer.py
-Protection pour les installateurs : MSI (Windows), DMG (macOS), deb/rpm (Linux).
-"""
-
-from pathlib import Path
+"""Installer platform descriptor (MSI, DMG, deb, rpm)."""
 
 try:
     from platforms.base import BasePlatform
@@ -18,16 +13,13 @@ class InstallerPlatform(BasePlatform):
         return []
 
     def obfuscate(self) -> list:
-        return [
-            "Signez l'installeur avec votre certificat de code signing (EV recommandé).",
-            "N'incluez pas de fichiers sources ni de symboles de debug dans l'installeur."
-        ]
+        return ["Sign the final installer with your code-signing certificate"]
 
     def inject_runtime_protections(self) -> list:
         return []
 
     def generate_build_config(self) -> dict:
         return {
-            "tool": "WiX / Inno Setup / electron-builder / node-gyp",
-            "note": "Vérifiez que l'installeur ne contient que le binaire durci, sans fichiers .map ni .pdb, et signez-le."
+            "tool": "WiX / Inno Setup / electron-builder",
+            "note": "Ship only the hardened, signed binary; keep source maps and symbols out of the installer.",
         }

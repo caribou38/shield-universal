@@ -56,6 +56,12 @@ class ShieldTests(unittest.TestCase):
             (project / "app.ts").write_text(f'const api = "{secret}";\n')
             (project / "old.js.map").write_text("debug")
             (project / ".env").write_text("TOKEN=secret")
+            (project / ".env.staging").write_text("TOKEN=staging-secret")
+            (project / ".env.example").write_text("TOKEN=replace-me")
+            (project / "key.pem").write_text("-----BEGIN " + "PRIVATE KEY-----")
+            (project / "certs").mkdir()
+            (project / "certs" / "id_rsa").write_text("private")
+            (project / "certs" / "release.keystore").write_text("binary")
             (project / "node_modules").mkdir()
             (project / "node_modules" / "x.js").write_text("ignored")
             shield_tree = project / "shield-universal"
@@ -69,7 +75,13 @@ class ShieldTests(unittest.TestCase):
             self.assertFalse((output / "shield-universal").exists())
             self.assertFalse((output / "node_modules").exists())
             self.assertFalse((output / ".env").exists())
+            self.assertFalse((output / ".env.staging").exists())
+            self.assertTrue((output / ".env.example").exists())
+            self.assertFalse((output / "key.pem").exists())
+            self.assertFalse((output / "certs" / "id_rsa").exists())
+            self.assertFalse((output / "certs" / "release.keystore").exists())
             self.assertFalse((output / "old.js.map").exists())
+            self.assertIn("import { shieldDec } from \"./shield_strings\";", (output / "app.ts").read_text())
             self.assertTrue((output / "shield_decoys" / "index.ts").exists())
             self.assertTrue((output / "shield_protection.ts").exists())
             self.assertIn("shieldDec(", (output / "app.ts").read_text())
@@ -273,7 +285,7 @@ class ShieldTests(unittest.TestCase):
             self.assertIn(str(ma["files"]), table)
             self.assertIn(str(mb["files"]), table)
 
-    def test_cli_audit_flags_findings(self):
+    def test_cli_audit_clean_after_protect(self):
         with tempfile.TemporaryDirectory() as root:
             project = Path(root)
             (project / "package.json").write_text("{}")
@@ -288,10 +300,10 @@ class ShieldTests(unittest.TestCase):
                 [sys.executable, str(SHIELD_PY), "audit", str(project / "shielded")],
                 capture_output=True, text=True,
             )
-            # Planted honeytokens are secret-shaped literals and paths live under /Users,
-            # so the report honestly lists findings.
-            self.assertEqual(audit.returncode, 1, audit.stdout + audit.stderr)
-            self.assertIn("finding(s)", audit.stdout)
+            # Planted honeytokens are generated artefacts; they must not turn a
+            # normal protect run into an audit failure.
+            self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
+            self.assertIn("No sensitive artefact detected", audit.stdout)
 
     def test_cli_commands_registered(self):
         help_run = subprocess.run([sys.executable, str(SHIELD_PY), "--help"], capture_output=True, text=True)
@@ -301,6 +313,78 @@ class ShieldTests(unittest.TestCase):
         protect_help = subprocess.run([sys.executable, str(SHIELD_PY), "protect", "--help"],
                                       capture_output=True, text=True)
         self.assertIn("--execute", protect_help.stdout)
+
+    def test_string_encryption_wires_relative_import_in_subfolders(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root)
+            (project / "package.json").write_text("{}")
+            (project / "src").mkdir()
+            secret = "sk_" + "live_" + "abcdefghijklmnopqrstuvwx"
+            (project / "src" / "app.ts").write_text(f'export const key = "{secret}";\n')
+            config = {"platform": "web", "output": "./shielded", "clean": True,
+                      "decoy_count": 1, "honeytoken_count": 1,
+                      "steps": {"string_encryption": True, "watermark": False,
+                                "honeytokens": False, "audit": False}}
+            self.assertTrue(protect_project(config, project))
+            text = (project / "shielded" / "src" / "app.ts").read_text(encoding="utf-8")
+            self.assertIn('import { shieldDec } from "../shield_strings";', text)
+            self.assertNotIn(secret, text)
+
+    def test_audit_scans_config_files_and_embedded_paths_not_folder_path(self):
+        from core.audit import audit_copy
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root)
+            (output / "shield-report.md").write_text("report")
+            secret = "AIza" + "A" * 24
+            (output / "firebase.json").write_text(json.dumps({"api_key": secret}))
+            (output / ".env.example").write_text("TOKEN=replace-me\n")
+            (output / "clean.ts").write_text("export const x = 1;\n")
+            (output / "leaky.ts").write_text('export const p = "/Users/alice/work/app.ts";\n')
+            findings = audit_copy(output)
+            self.assertTrue(any(f["rule"] == "secret-literal" and f["file"] == "firebase.json" for f in findings))
+            self.assertTrue(any(f["rule"] == "user-path" and f["file"] == "leaky.ts" for f in findings))
+            self.assertFalse(any(f["file"] == "clean.ts" for f in findings))
+            self.assertFalse(any(f["file"] == ".env.example" and f["rule"] == "private-file" for f in findings))
+            self.assertTrue(all(not f["file"].startswith(("/", "\\")) and ":" not in f["file"].split("/")[0] for f in findings))
+
+    def test_audit_skips_generated_honeytoken_file(self):
+        from core.audit import audit_copy
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root)
+            (output / "shield-report.md").write_text("report")
+            secret = "AKIA" + "A" * 16
+            (output / "legacy_credentials.ts").write_text(f'export const bait = "{secret}";\n')
+            findings = audit_copy(output)
+            self.assertEqual(findings, [])
+
+    def test_measure_counts_identity_and_ignores_planted_tokens_as_secrets(self):
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root)
+            secret = "AKIA" + "A" * 16
+            (output / "legacy_credentials.ts").write_text(f'export const bait = "{secret}";\n')
+            (output / "shield_build_identity.ts").write_text('export const id = "abc";\n')
+            stats = measure_dir(output)
+            self.assertEqual(stats["protection_files"], 2)
+            self.assertEqual(stats["sensitive_literals"], 0)
+
+    def test_execute_targets_only_matching_bundles(self):
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bindir:
+            _install_fake_obfuscator(Path(bindir))
+            output = Path(root)
+            (output / "dist").mkdir()
+            (output / "dist" / "bundle.js").write_text("console.log('hello dist');\n")
+            (output / "app.js").write_text("console.log('hello root');\n")
+            (output / "shield_decoys").mkdir()
+            (output / "shield_decoys" / "decoy.js").write_text("console.log('hello decoy');\n")
+            (output / "legacy_credentials.js").write_text("console.log('hello bait');\n")
+            with mock.patch.dict(os.environ, {"PATH": bindir + os.pathsep + os.environ.get("PATH", "")}):
+                result = execute_obfuscator("web", output, output, targets=["dist/**/*.js"])
+            self.assertEqual(result["status"], "executed")
+            self.assertEqual(result["processed"], ["dist/bundle.js"])
+            self.assertIn("h dist", (output / "dist" / "bundle.js").read_text(encoding="utf-8"))
+            self.assertIn("hello root", (output / "app.js").read_text(encoding="utf-8"))
+            self.assertIn("hello decoy", (output / "shield_decoys" / "decoy.js").read_text(encoding="utf-8"))
+            self.assertIn("hello bait", (output / "legacy_credentials.js").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

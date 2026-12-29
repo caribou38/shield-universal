@@ -5,6 +5,41 @@ from pathlib import Path
 from core.protector import protect_project
 
 
+class PlatformDescriptorTests(unittest.TestCase):
+    def test_descriptors_are_non_destructive(self):
+        from platforms.android import AndroidPlatform
+        from platforms.base import BasePlatform
+        from platforms.dotnet import DotNetPlatform
+        from platforms.electron import ElectronPlatform
+        from platforms.installer import InstallerPlatform
+        from platforms.ios import IOSPlatform
+        from platforms.native import NativePlatform
+        from platforms.web import WebPlatform
+
+        classes = [WebPlatform, ElectronPlatform, AndroidPlatform, IOSPlatform,
+                   DotNetPlatform, NativePlatform, InstallerPlatform]
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root)
+            (project / "app.js.map").write_text("{}")
+            old_cwd = Path.cwd()
+            try:
+                import os
+                os.chdir(project)
+                for cls in classes:
+                    descriptor = cls({"output": "./shielded"})
+                    self.assertIsInstance(descriptor, BasePlatform)
+                    self.assertIsInstance(descriptor.strip_free_wins(), list)
+                    self.assertTrue(descriptor.obfuscate())
+                    self.assertIsInstance(descriptor.generate_build_config(), dict)
+            finally:
+                import os
+                os.chdir(old_cwd)
+            self.assertTrue((project / "app.js.map").exists())
+            self.assertFalse((project / "javascript-obfuscator.json").exists())
+            self.assertFalse((project / "proguard-rules.pro").exists())
+            self.assertFalse((project / "confuserex2.crproj").exists())
+
+
 class PlatformGenerationTests(unittest.TestCase):
     def test_all_platform_generators_finish(self):
         cases = {

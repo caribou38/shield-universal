@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-platforms/dotnet.py
-Protection pour .NET / C# (ConfuserEx2, trimming, obfuscation).
-"""
-
-from pathlib import Path
+""".NET platform descriptor (C#, ConfuserEx2, trimming)."""
 
 try:
     from platforms.base import BasePlatform
@@ -15,28 +10,10 @@ except ImportError:
 
 class DotNetPlatform(BasePlatform):
     def strip_free_wins(self) -> list:
-        actions = []
-        for p in Path(".").rglob("*.pdb"):
-            try:
-                p.unlink(); actions.append(str(p))
-            except OSError: pass
-        return actions
+        return ["*.pdb"]
 
     def obfuscate(self) -> list:
-        cfg = Path("confuserex2.crproj")
-        if not cfg.exists():
-            cfg.write_text("""<?xml version="1.0" encoding="utf-8"?>
-<ConfuserEx2Project>
-  <rule>
-    <protection id="constants" />
-    <protection id="anti-tamper" />
-    <protection id="anti-debug" />
-    <protection id="invalid-metadata" />
-  </rule>
-</ConfuserEx2Project>
-""", encoding="utf-8")
-            return ["confuserex2.crproj généré"]
-        return []
+        return ["Confuser.CLI -n confuserex2.crproj  (on the published assembly)"]
 
     def inject_runtime_protections(self) -> list:
         return []
@@ -45,5 +22,5 @@ class DotNetPlatform(BasePlatform):
         return {
             "tool": "ConfuserEx2",
             "config": "confuserex2.crproj",
-            "note": "Lancez ConfuserEx2 CLI sur votre assembly de release. Activez <PublishTrimmed>true</PublishTrimmed> dans le csproj."
+            "note": "Run ConfuserEx2 CLI on your release assembly; consider PublishTrimmed/Native AOT where suitable.",
         }

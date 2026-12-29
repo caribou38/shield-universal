@@ -9,7 +9,7 @@ Pure standard library: no network, no external tools, no install.
 from pathlib import Path
 from typing import Dict
 
-from core.audit import SOURCE_SUFFIXES, SECRET_PATTERN
+from core.audit import SOURCE_SUFFIXES, SECRET_PATTERN, is_generated_shield_path
 
 
 def measure_dir(path: Path) -> Dict:
@@ -20,13 +20,21 @@ def measure_dir(path: Path) -> Dict:
     total_size = sum(p.stat().st_size for p in files)
     secret_count = 0
     for p in source_files:
+        # Planted honeytokens are secret-shaped by design; counting them as
+        # "remaining sensitive literals" would make every protected copy look
+        # worse than the original.
+        if is_generated_shield_path(p, path):
+            continue
         try:
             text = p.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
         secret_count += len(SECRET_PATTERN.findall(text))
     decoy_count = sum(1 for p in files if "shield_decoys" in p.parts)
-    honey_count = sum(1 for p in files if p.name.startswith("legacy_credentials") or p.name == "shield_build_identity")
+    honey_count = sum(
+        1 for p in files
+        if p.name.startswith("legacy_credentials.") or p.name.startswith("shield_build_identity.")
+    )
     obfuscator_configs = {"javascript-obfuscator.json", "proguard-rules.pro", "confuserex2.crproj"}
     return {
         "files": len(files),

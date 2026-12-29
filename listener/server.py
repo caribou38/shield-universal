@@ -5,10 +5,11 @@ import hmac
 import json
 import os
 import secrets
+import threading
 import time
 import urllib.request
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HOST = os.getenv("LISTENER_HOST", "127.0.0.1")
@@ -18,6 +19,9 @@ ADMIN_TOKEN = os.getenv("LISTENER_ADMIN_TOKEN", secrets.token_urlsafe(24))
 WEBHOOK_URL = os.getenv("HONEYTOKEN_WEBHOOK", "")
 MAX_BODY = 16_384
 _recent = {}
+_recent_lock = threading.Lock()
+_hits_lock = threading.Lock()
+RATE_PRUNE_AFTER_SECONDS = 60
 
 
 def load_hits():
@@ -29,9 +33,14 @@ def load_hits():
 
 def record_hit(payload, ip, user_agent):
     now = time.monotonic()
-    if now - _recent.get(ip, 0) < 1:
-        raise ValueError("rate limited")
-    _recent[ip] = now
+    with _recent_lock:
+        # Keep the rate-limit map bounded even under many distinct IPs.
+        stale = [key for key, ts in _recent.items() if now - ts > RATE_PRUNE_AFTER_SECONDS]
+        for key in stale:
+            del _recent[key]
+        if now - _recent.get(ip, 0) < 1:
+            raise ValueError("rate limited")
+        _recent[ip] = now
     token = str(payload.get("token", ""))[:512]
     hit = {
         "token_id": str(payload.get("token_id", "unknown"))[:64],
@@ -41,10 +50,11 @@ def record_hit(payload, ip, user_agent):
         "user_agent": user_agent[:256],
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    hits = (load_hits() + [hit])[-10_000:]
-    temporary = HITS_FILE.with_suffix(".tmp")
-    temporary.write_text(json.dumps(hits, indent=2), encoding="utf-8")
-    temporary.replace(HITS_FILE)
+    with _hits_lock:
+        hits = (load_hits() + [hit])[-10_000:]
+        temporary = HITS_FILE.with_suffix(".tmp")
+        temporary.write_text(json.dumps(hits, indent=2), encoding="utf-8")
+        temporary.replace(HITS_FILE)
     if WEBHOOK_URL:
         body = json.dumps({"text": f"Shield: honeytoken {hit['token_id']} ({hit['shape']}) depuis {ip}"}).encode()
         try:
@@ -86,7 +96,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"status": "ok"})
         if self.path == "/dashboard":
             page = Path(__file__).parent / "static" / "dashboard.html"
-            body = page.read_bytes()
+            try:
+                body = page.read_bytes()
+            except OSError:
+                return self.reply(404, {"error": "dashboard not found"})
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -107,4 +120,4 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print(f"shield-listener: http://{HOST}:{PORT} ; token admin: {ADMIN_TOKEN}")
-    HTTPServer((HOST, PORT), Handler).serve_forever()
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

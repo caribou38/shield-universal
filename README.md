@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2367ff?style=flat-square"></a>
   <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-16c9f5?style=flat-square">
   <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-0b0e0d?style=flat-square">
-  <img alt="Tests: 17 passing" src="https://img.shields.io/badge/tests-23%20passing-2ea043?style=flat-square">
+  <img alt="Tests: 30 passing" src="https://img.shields.io/badge/tests-30%20passing-2ea043?style=flat-square">
   <img alt="Platforms: 7" src="https://img.shields.io/badge/platforms-7-ff5c35?style=flat-square">
 </p>
 
@@ -96,6 +96,8 @@ Without `--i-own-this-code`, `protect` refuses to run. The output is always a su
 | `shield.py detect [PATH]` | Detect the project platform(s). |
 | `shield.py protect --config FILE --project PATH --i-own-this-code [--platform …] [--execute]` | Build the hardened copy. Platforms: `auto`, `web`, `android`, `ios`, `dotnet`, `electron`, `native`, `installer`. `--execute` also runs `javascript-obfuscator` when it is installed. |
 | `shield.py verify PATH` | Structural check of a prepared copy: private-manifest leaks, stray tool files, unresolved `ENCRYPTED(` placeholders, missing report. |
+| `shield.py audit PATH` | Audit a prepared copy: private files, debug artefacts, secrets in source/config files, internal URLs and embedded user paths. |
+| `shield.py compare BEFORE AFTER` | Compare two directories (files, size, sensitive literals, decoys, protection files). |
 | `shield.py encrypt --lang LANG --string S [--file F]` | Print encrypted strings and a decryption snippet. Languages: `js`, `ts`, `python`, `java`, `kotlin`, `swift`, `csharp`, `cpp`, `go`, `rust`. |
 | `shield.py decoys --lang LANG --count N --out DIR [--seed S]` | Generate decoy modules in an empty folder. |
 | `shield.py honeytokens --shape SHAPE --count N [--out FILE]` | Generate invalid honeytokens. Shapes: `aws`, `stripe-like`, `jwt-like`, `generic`, `firebase`, `azure`, `gcp`, `mixed`, or a comma-separated list. |
@@ -125,6 +127,7 @@ Without `--i-own-this-code`, `protect` refuses to run. The output is always a su
     "anti_debug": true,
     "watermark": true,
     "integrity_check": true,
+    "audit": true,
     "execute": false
   }
 }
@@ -139,6 +142,8 @@ Without `--i-own-this-code`, `protect` refuses to run. The output is always a su
 | `decoy_count` / `honeytoken_count` | Number of decoy modules and planted tokens. |
 | `honeytoken_shape` | Shape(s) used by `protect`: one name, a comma-separated list, or `mixed` (default, cycles through every shape). |
 | `execute` | Under `steps`. Off by default. Runs `javascript-obfuscator` on the copy's `.js` files when installed. |
+| `audit` | Under `steps`. On by default. Scans the copy for private files, debug artefacts, secret literals in source/config files, internal URLs and embedded user paths. |
+| `execute_targets` | Optional top-level glob list (e.g. `["dist/**/*.js"]`) limiting `--execute` to final bundles. By default decoys and Shield artefacts are excluded. |
 | `steps.*` | Enable or disable individual steps. |
 
 ## Verification and tests
@@ -160,6 +165,8 @@ shield-universal/
 ├── core/
 │   ├── detector.py           # Platform detection (recursive, depth-limited)
 │   ├── protector.py          # Orchestration, report, verify_output
+│   ├── audit.py              # Sensitive artefact scan (private files, debug, secrets)
+│   ├── measure.py            # Copy statistics and before/after compare
 │   ├── executor.py           # Optional run of javascript-obfuscator (--execute)
 │   ├── decoys.py             # Multi-language decoy generators
 │   ├── string_encryptor.py   # XOR string snippets (10 languages)
