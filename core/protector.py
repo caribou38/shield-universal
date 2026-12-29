@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Prépare une copie durcie sans modifier les sources du projet."""
+"""Prepare a hardened copy without ever modifying the project sources."""
 import json
 import re
 import shutil
@@ -10,6 +10,7 @@ from pathlib import Path
 from core.anti_tamper import generate_anti_tamper
 from core.decoys import generate_decoys
 from core.detector import detect_project, native_language
+from core.executor import TEMP_SUFFIX, execute_obfuscator, execution_report_lines
 from core.honeytokens import generate_honeytokens
 from core.string_encryptor import encrypt_strings_for
 from core.watermark import generate_watermark
@@ -19,7 +20,7 @@ CONFIGS = {"web": "javascript-obfuscator.json", "electron": "javascript-obfuscat
 IGNORE_DIRS = {".git", ".idea", ".vscode", "__pycache__", "node_modules", "build", "dist", "shielded", "shield-universal", "listener", "client-sdk", ".venv", "venv"}
 IGNORE_FILES = {"honeytokens.json", "hits.json", "watermark-builds.json", "shield.config.json", ".env", ".env.local", ".env.production"}
 SOURCE_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".kt", ".java", ".swift", ".cs", ".cpp", ".cc", ".go", ".rs"}
-# Ne pas transformer les URLs publiques : elles ne sont pas nécessairement des secrets.
+# Never rewrite public URLs: they are not necessarily secrets.
 SECRET_PATTERN = re.compile(r"(?:sk_(?:live|test)_[A-Za-z0-9]+|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{20,})")
 EXTENSIONS = {"ts": "ts", "js": "js", "kotlin": "kt", "swift": "swift", "csharp": "cs", "cpp": "hpp", "rust": "rs", "go": "go"}
 
@@ -31,63 +32,75 @@ def protect_project(config: dict, project_root: Path) -> bool:
         output = project_root / output
     output = output.resolve()
     if output == project_root or project_root not in output.parents:
-        print("[!] La sortie doit être un sous-dossier du projet.")
+        print("[!] The output must be a subfolder of the project.")
         return False
 
     platform = config.get("platform", "auto")
     if platform == "auto":
         found = detect_project(str(project_root))
         if len(found) != 1:
-            print(f"[!] Plateforme ambiguë ou absente ({[item[0] for item in found]}). Utilisez --platform.")
+            print(f"[!] Ambiguous or missing platform ({[item[0] for item in found]}). Use --platform.")
             return False
         platform = found[0][0]
     config["platform"] = platform
     language = native_language(project_root) if platform == "native" else LANGUAGES.get(platform, "cpp")
     config["language"] = language
     steps = config.get("steps", {})
-    print(f"[shield] Projet : {project_root}\n[shield] Plateforme : {platform} / {language}\n[shield] Sortie : {output}")
+    print(f"[shield] Project: {project_root}\n[shield] Platform: {platform} / {language}\n[shield] Output: {output}")
 
     if output.exists():
         if not config.get("clean", True):
-            print("[!] La sortie existe déjà ; activez clean ou choisissez une autre sortie.")
+            print("[!] The output already exists; enable clean or pick another output folder.")
             return False
         shutil.rmtree(output)
     output.mkdir(parents=True)
     _copy_project(project_root, output)
 
     if steps.get("server_side_audit", True):
-        print("[1/7] Déplacez les secrets et la logique de valeur derrière une API authentifiée.")
+        print("[1/7] Move secrets and valuable logic behind an authenticated API.")
     if steps.get("strip_free_wins", True):
-        print(f"[2/7] {_strip_free_wins(output)} artefact(s) de débogage supprimé(s).")
+        print(f"[2/7] {_strip_free_wins(output)} debug artefact(s) removed.")
 
     replaced = 0
     if steps.get("string_encryption", False):
         replaced = _encrypt_project_strings(output, language)
-    print(f"[3/7] {replaced} fichier(s) avec littéraux sensibles transformés.")
+    print(f"[3/7] {replaced} file(s) with sensitive literals transformed.")
 
     decoy_files = []
     if steps.get("decoys", True):
         decoy_files = generate_decoys(language, config.get("decoy_count", 12), str(output / "shield_decoys"), config.get("seed", 7))
-    print(f"[4/7] {len(decoy_files)} modules leurres générés (intégration manuelle requise).")
+    print(f"[4/7] {len(decoy_files)} decoy module(s) generated (manual wiring required).")
 
-    planted = _plant_honeytokens(project_root, output, language, config.get("honeytoken_count", 5)) if steps.get("honeytokens", True) else []
-    print(f"[5/7] {len(planted)} honeytokens plantés ; manifeste privé hors de la sortie.")
+    planted = []
+    if steps.get("honeytokens", True):
+        planted = _plant_honeytokens(
+            project_root, output, language,
+            config.get("honeytoken_count", 5), config.get("honeytoken_shape", "mixed"),
+        )
+    print(f"[5/7] {len(planted)} honeytoken(s) planted; private manifest outside the output.")
 
     runtime_name = None
     if language in ("rust", "go"):
-        print("[6/7] Pas de snippet runtime automatique pour ce langage natif ; voir le rapport.")
+        print("[6/7] No automatic runtime snippet for this native language; see the report.")
     elif any(steps.get(name, True) for name in ("anti_tamper", "anti_debug", "integrity_check")):
         runtime_name = f"shield_protection.{EXTENSIONS[language]}"
         (output / runtime_name).write_text(generate_anti_tamper(platform), encoding="utf-8")
-        print(f"[6/7] Protections facultatives écrites : {runtime_name}")
+        print(f"[6/7] Optional protections written: {runtime_name}")
 
     watermark_id = _apply_watermark(project_root, output, language, config.get("watermark_id")) if steps.get("watermark", True) else None
     if watermark_id:
-        print(f"[7/7] Identité de build : {watermark_id}")
+        print(f"[7/7] Build identity: {watermark_id}")
     if steps.get("obfuscate", True):
         _stage_obfuscation_config(output, platform)
-    _write_report(output, config, language, runtime_name, watermark_id, planted)
-    print(f"[+] Copie préparée : {output}\n[!] Vérifiez la compilation et l'intégration avant toute distribution.")
+
+    execution = None
+    if steps.get("execute", False):
+        execution = execute_obfuscator(platform, output, project_root)
+        for line in execution_report_lines(execution):
+            print(f"[exec] {line}")
+
+    _write_report(output, config, language, runtime_name, watermark_id, planted, execution)
+    print(f"[+] Copy prepared: {output}\n[!] Review compilation and wiring before any distribution.")
     return True
 
 
@@ -135,7 +148,7 @@ def _encrypt_project_strings(output: Path, language: str) -> int:
     snippet_path = output / ("Shield.java" if language == "java" else "shield_strings/shield_strings.go" if language == "go" else f"shield_strings.{EXTENSIONS[language]}")
     snippet_path.parent.mkdir(parents=True, exist_ok=True)
     snippet_path.write_text(result["snippet"], encoding="utf-8")
-    # Une réécriture automatique n'est sûre que pour les modules JS/TS simples.
+    # Automatic rewriting is only safe for simple JS/TS modules.
     if language not in ("ts", "js"):
         return 0
     function_name = "shieldDec"
@@ -158,9 +171,9 @@ def _encrypt_project_strings(output: Path, language: str) -> int:
     return replaced
 
 
-def _plant_honeytokens(project_root: Path, output: Path, language: str, count: int) -> list:
+def _plant_honeytokens(project_root: Path, output: Path, language: str, count: int, shape: str = "mixed") -> list:
     manifest = project_root / "honeytokens.json"
-    records = generate_honeytokens("generic", count, str(manifest), quiet=True)
+    records = generate_honeytokens(shape, count, str(manifest), quiet=True)
     latest = records[-count:]
     declaration = {
         "ts": 'export const shieldUnused{id} = "{token}";',
@@ -171,9 +184,10 @@ def _plant_honeytokens(project_root: Path, output: Path, language: str, count: i
         "rust": '#[allow(dead_code)] pub const SHIELD_UNUSED_{id}: &str = "{token}";',
         "go": 'const shieldUnused{id} = "{token}"',
     }[language]
-    lines = ["// Identifiants invalides, sans privilège, non référencés par l'application."]
+    lines = ["// Invalid credentials: no privileges, not referenced by the application."]
     for record in latest:
-        lines.append(declaration.format(id=record["id"].replace("-", "_").upper() if language == "rust" else record["id"].replace("-", "_"), token=record["token"]))
+        token_id = record["id"].replace("-", "_").upper() if language == "rust" else record["id"].replace("-", "_")
+        lines.append(declaration.format(id=token_id, token=record["token"]))
     content = "\n".join(lines) + "\n"
     artifact_path = output / f"legacy_credentials.{EXTENSIONS[language]}"
     if language == "csharp":
@@ -221,39 +235,50 @@ def _stage_obfuscation_config(output: Path, platform: str) -> None:
             shutil.copy2(source, output / name)
 
 
-def _write_report(output: Path, config: dict, language: str, runtime_name, watermark_id, planted: list) -> None:
+def _write_report(output: Path, config: dict, language: str, runtime_name, watermark_id, planted: list, execution=None) -> None:
+    exec_lines = execution_report_lines(execution)
     lines = [
-        "# Rapport shield", "", f"Plateforme : **{config['platform']}** ; langage : **{language}**.", "",
-        "Cette sortie est une préparation, pas une build obfusquée.", "",
-        f"- Leurres : {config.get('decoy_count', 12)} fichiers demandés ; intégration manuelle requise.",
-        f"- Honeytokens : {len(planted)} plantés ; manifeste privé hors de la sortie.",
-        f"- Protection runtime : {runtime_name or 'non générée pour ce langage'}.",
-        f"- Identité de build : {watermark_id or 'désactivée'}.", "",
-        "## À faire avant distribution",
-        "1. Référencer les leurres et les protections choisies depuis les vrais points d'entrée.",
-        "2. Examiner tout remplacement de littéral et importer le module de déchiffrement si nécessaire.",
-        "3. Exécuter l'obfuscateur externe avec la configuration copiée, le cas échéant.",
-        "4. Compiler, exécuter les tests et vérifier que les artefacts sont réellement inclus.",
-        "5. Garder les symboles, cartes et manifestes privés hors des artefacts publics.", "",
-        "## Limites", "Les leurres et l'obfuscation ralentissent l'analyse mais ne l'empêchent pas. Une clé livrée au client reste extractible.",
+        "# Shield report", "", f"Platform: **{config['platform']}**; language: **{language}**.", "",
+        "This output is a preparation, not a fully obfuscated build.", "",
+        f"- Decoys: {config.get('decoy_count', 12)} file(s) requested; manual wiring required.",
+        f"- Honeytokens: {len(planted)} planted; private manifest outside the output.",
+        f"- Runtime protection: {runtime_name or 'not generated for this language'}.",
+        f"- Build identity: {watermark_id or 'disabled'}.",
+        "- " + exec_lines[0],
+    ]
+    lines += ["  " + line.strip() for line in exec_lines[1:]]
+    lines += [
+        "",
+        "## Before distributing",
+        "1. Wire the decoys and the chosen protections from real entry points.",
+        "2. Review any literal replacement and import the decryption module if needed.",
+        "3. Run the external obfuscator with the staged config if it did not run automatically.",
+        "4. Compile, run your tests and check that the artefacts are really included.",
+        "5. Keep symbols, source maps and private manifests out of public artefacts.", "",
+        "## Limits",
+        "Decoys and obfuscation slow analysis down; they do not prevent it. A key shipped to the client remains extractable.",
     ]
     (output / "shield-report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def verify_output(output: Path) -> list:
-    """Contrôles structurels ; ne remplace jamais une compilation."""
+    """Structural checks only; they never replace a compilation."""
     output = Path(output).resolve()
     failures = []
     if not output.is_dir():
-        return ["sortie absente"]
+        return ["output folder missing"]
     for forbidden in ("honeytokens.json", "watermark-builds.json", "hits.json", ".env", "shield-universal"):
         if (output / forbidden).exists():
-            failures.append(f"artefact privé ou outil présent : {forbidden}")
+            failures.append(f"private artefact or tool present: {forbidden}")
     for path in output.rglob("*"):
-        if path.is_file() and path.suffix in SOURCE_SUFFIXES:
+        if not path.is_file():
+            continue
+        if path.name.endswith(TEMP_SUFFIX):
+            failures.append(f"leftover temporary file: {path.name}")
+        elif path.suffix in SOURCE_SUFFIXES:
             text = path.read_text(encoding="utf-8", errors="ignore")
             if "ENCRYPTED(" in text:
-                failures.append(f"placeholder non résolu : {path.name}")
+                failures.append(f"unresolved placeholder: {path.name}")
     if not (output / "shield-report.md").is_file():
-        failures.append("rapport shield absent")
+        failures.append("shield report missing")
     return failures

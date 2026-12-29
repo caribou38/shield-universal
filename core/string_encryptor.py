@@ -130,4 +130,4 @@ pub fn dec(value: &str) -> String {{
     if lang not in snippets:
         raise ValueError(f"Langage non pris en charge : {lang}")
     return {"key_hex": key_hex, "encrypted": encrypted, "language": lang, "snippet": snippets[lang],
-            "usage": "Obfuscation seulement : la clé accompagne nécessairement le client."}
+            "usage": "Obfuscation only: the key necessarily ships with the client."}

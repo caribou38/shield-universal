@@ -7,6 +7,7 @@
   "seed": 7,
   "decoy_count": 12,
   "honeytoken_count": 5,
+  "honeytoken_shape": "mixed",
   "watermark_id": null,
   "steps": {
     "server_side_audit": true,
@@ -18,6 +19,7 @@
     "anti_tamper": true,
     "anti_debug": true,
     "watermark": true,
-    "integrity_check": true
+    "integrity_check": true,
+    "execute": false
   }
 }

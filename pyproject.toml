@@ -4,14 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shield-universal"
-version = "0.2.0"
-description = "Préparation locale de durcissement anti-reverse-engineering"
+version = "0.3.0"
+description = "Prepare anti-reverse-engineering hardening for apps you own: isolated copy, decoys, honeytokens, optional external obfuscation. Zero dependencies."
+readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "MIT"}
+keywords = ["obfuscation", "hardening", "reverse-engineering", "honeytokens", "decoys", "anti-debug"]
 
 [project.scripts]
 shield = "shield:main"
 
 [tool.setuptools]
 py-modules = ["shield"]
-packages = ["core", "platforms"]
+packages = ["core", "platforms", "configs"]
+
+[tool.setuptools.package-data]
+configs = ["*.json", "*.pro", "*.crproj"]

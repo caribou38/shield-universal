@@ -67,7 +67,7 @@ def generate_decoys(lang: str, count: int, out: str, seed: int = 7) -> None:
     # Vérifie que le dossier est vide (sécurité)
     existing = [f for f in out_path.iterdir() if not f.name.startswith(".")]
     if existing:
-        raise ValueError(f"Le dossier {out} n'est pas vide ; utilisez un dossier dédié.")
+        raise ValueError(f"Folder {out} is not empty; use a dedicated folder.")
 
     generators = {
         "js": lambda: _gen_js(names, out_path, typed=False),
@@ -84,21 +84,21 @@ def generate_decoys(lang: str, count: int, out: str, seed: int = 7) -> None:
     }
 
     if lang not in generators:
-        raise ValueError(f"Langage non supporté : {lang}")
+        raise ValueError(f"Unsupported language: {lang}")
 
     files, wiring = generators[lang]()
 
     for fname, content in files.items():
         (out_path / fname).write_text(content, encoding="utf-8")
 
-    print(f"[+] {len(files)} leurre(x) généré(x) dans : {out_path.resolve()}")
+    print(f"[+] {len(files)} decoy module(s) generated in: {out_path.resolve()}")
     for fname in sorted(files):
         print(f"    - {fname}")
     print()
-    print("=== INTÉGRATION (obligatoire pour que les leurres survivent) ===")
+    print("=== WIRING (required so the decoys survive the build) ===")
     print(wiring)
     print()
-    print("[!] Conseil : dispersez les modules dans l'arborescence réelle si votre chaîne de build le permet.")
+    print("[!] Tip: spread the modules across the real source tree when your build chain allows it.")
     return sorted(files)
 
 
@@ -134,7 +134,7 @@ object DecoyRegistry {{
     }}
 }}
 '''
-    return files, "Référencez `internal.DecoyRegistry.warmInternalCaches(0L)` depuis votre Application."
+    return files, "Reference `internal.DecoyRegistry.warmInternalCaches(0L)` from your Application."
 
 
 def _gen_cpp(names: List[str], out: Path):
@@ -170,7 +170,7 @@ inline std::uint32_t warmInternalCaches(std::uint32_t seed = 0) {{
 }}
 }}
 '''
-    return files, 'Incluez `registry.hpp` puis appelez `decoy::warmInternalCaches(0)`.'
+    return files, 'Include `registry.hpp`, then call `decoy::warmInternalCaches(0)`.'
 
 
 def _gen_python(names: List[str], out: Path):
@@ -208,7 +208,7 @@ def warm_internal_caches(seed: int = 0) -> int:
     return total
 '''
     wiring = (
-        "Ajoutez une référence depuis votre vrai point d'entrée :\n"
+        "Add a reference from your real entry point:\n"
         f"    from {out.name} import warm_internal_caches\n"
         "    _ = warm_internal_caches(0)\n"
     )
@@ -253,7 +253,7 @@ export function warmInternalCaches(seed{ann} = 0){ann} {{
 }}
 '''
     wiring = (
-        "Ajoutez une référence depuis votre vrai point d'entrée :\n"
+        "Add a reference from your real entry point:\n"
         f'    import {{ warmInternalCaches }} from "./{out.name}";\n'
         "    warmInternalCaches(0); // keep internal caches warm\n"
     )
@@ -303,7 +303,7 @@ public final class DecoyRegistry {{
 }}
 '''
     wiring = (
-        "Remplacez `package internal;` par votre vrai package, puis référencez :\n"
+        "Replace `package internal;` with your real package, then reference:\n"
         "    internal.DecoyRegistry.warmInternalCaches(0L);\n"
     )
     return files, wiring
@@ -354,7 +354,7 @@ def _gen_csharp(names: List[str], out: Path):
 }}
 '''
     wiring = (
-        "Remplacez `namespace Internal` par votre vrai namespace, puis référencez :\n"
+        "Replace `namespace Internal` with your real namespace, then reference:\n"
         "    Internal.DecoyRegistry.WarmInternalCaches(0u);\n"
     )
     return files, wiring
@@ -408,7 +408,7 @@ def _gen_rust(names: List[str], out: Path):
     for i, name in enumerate(names):
         nxt = names[(i + 1) % n]
         seed_const = (i * 2654435761) & 0xFFFFFFFF
-        files[f"{name}.rs"] = f'''// Module leurre inerte : aucune entrée/sortie.
+        files[f"{name}.rs"] = f'''// Inert decoy module: no input, no output.
 const SEED: u32 = {seed_const};
 
 pub fn {name}(value: u32, depth: u32) -> u32 {{
@@ -423,7 +423,7 @@ pub fn {name}(value: u32, depth: u32) -> u32 {{
 '''
     declarations = "\n".join(f"pub mod {name};" for name in names)
     calls = "\n    ".join(f"total = total.wrapping_add({name}::{name}(seed, 4));" for name in names)
-    files["mod.rs"] = f'''// Registre des modules leurres.
+    files["mod.rs"] = f'''// Registry of decoy modules.
 {declarations}
 
 pub fn warm_internal_caches(seed: u32) -> u32 {{
@@ -432,7 +432,7 @@ pub fn warm_internal_caches(seed: u32) -> u32 {{
     total
 }}
 '''
-    wiring = "Déclarez `mod shield_decoys;` puis appelez `shield_decoys::warm_internal_caches(0)`."
+    wiring = "Declare `mod shield_decoys;`, then call `shield_decoys::warm_internal_caches(0)`."
     return files, wiring
 
 
@@ -468,7 +468,7 @@ func warmInternalCaches(seed: UInt32 = 0) -> UInt32 {{
 }}
 '''
     wiring = (
-        "Ajoutez depuis votre AppDelegate / main :\n"
+        "Add this in your AppDelegate / main:\n"
         "    _ = warmInternalCaches(seed: 0)\n"
     )
     return files, wiring
@@ -501,7 +501,7 @@ FUNCTION warm_internal_caches(seed = 0):
     RETURN total
 '''
     wiring = (
-        "Portez chaque fichier dans votre langage, puis référencez warm_internal_caches\n"
-        "depuis un vrai point d'entrée pour empêcher l'élimination du code mort.\n"
+        "Port each file to your language, then reference warm_internal_caches\n"
+        "from a real entry point to prevent dead-code elimination.\n"
     )
     return files, wiring

@@ -12,7 +12,7 @@ Utilise ce skill uniquement pour le code de l'utilisateur ou avec son autorisati
 3. Expliquer que les secrets et algorithmes de valeur doivent être déplacés côté serveur.
 4. Générer la configuration avec `python shield.py init`.
 5. Lancer `python shield.py protect --i-own-this-code --project CHEMIN_DU_PROJET`.
-6. Compiler et tester la copie générée. Ne pas appeler le résultat « inviolable » ou « obfusqué » avant l'exécution des outils externes.
+6. Compiler et tester la copie générée. Ne pas appeler le résultat « inviolable » ou « obfusqué » avant l'exécution des outils externes (`--execute` ne lance que `javascript-obfuscator` pour Web/Electron, et seulement s'il est installé).
 7. Ne jamais publier `honeytokens.json`, `watermark-builds.json`, `hits.json` ou les symboles privés.
 
 Les détections d'environnement sont des heuristiques, pas des preuves d'attaque. Ne pas dégrader le service d'utilisateurs légitimes sur leur seule base.

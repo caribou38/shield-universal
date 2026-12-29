@@ -14,7 +14,7 @@ Conserver les secrets, décisions de licence et algorithmes de valeur sur un ser
 
 ## Contre-mesures et limites
 
-L'obfuscation est réalisée par des outils externes après la préparation Shield. Les détections d'environnement sont facultatives et sujettes aux faux positifs. Les honeytokens sont invalides et ne doivent jamais ouvrir un accès réel. Leur signalement réseau n'est possible que si votre propre code détecte leur usage et contacte explicitement votre listener. La transformation automatique de chaînes est limitée et désactivée par défaut dans la configuration d'exemple ; toute sortie doit être compilée et testée.
+L'obfuscation est réalisée par des outils externes après la préparation Shield (lancés par vous, ou par `protect --execute` pour `javascript-obfuscator` lorsqu'il est installé). Les détections d'environnement sont facultatives et sujettes aux faux positifs. Les honeytokens sont invalides et ne doivent jamais ouvrir un accès réel. Leur signalement réseau n'est possible que si votre propre code détecte leur usage et contacte explicitement votre listener. La transformation automatique de chaînes est limitée et désactivée par défaut dans la configuration d'exemple ; toute sortie doit être compilée et testée.
 
 ## Objectif de validation
 

@@ -38,5 +38,5 @@ def embed_watermark(config: dict, target_files: list, watermark_id: Optional[str
                 insert_at = 1
             lines.insert(insert_at, marker)
             p.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"[+] Watermark {wid} inséré dans {len(target_files)} fichier(s).")
+    print(f"[+] Watermark {wid} inserted in {len(target_files)} file(s).")
     return wid

@@ -2,9 +2,10 @@
 # -*- coding: utf-8 -*-
 """
 core/honeytokens.py
-Génération de honeytokens (faux identifiants invalides).
-Ils n'ouvrent aucun accès. Leur seul but : alerter VOTRE listener si quelqu'un
-les extrait et tente de les utiliser.
+Honeytoken generation (fake, invalid credentials).
+
+They open no access. Their only purpose is to alert YOUR listener if someone
+extracts and tries to use them.
 """
 
 import argparse
@@ -74,20 +75,41 @@ SHAPES = {
     "gcp": make_gcp,
 }
 
+# "mixed" cycles through every shape so planted tokens do not all look alike.
+MIXED_ORDER = ["aws", "stripe-like", "jwt-like", "firebase", "azure", "gcp", "generic"]
+
 PLACEMENT_HINTS = [
-    "faux module de config (ex: legacy_credentials.ts laissé en appât)",
-    "ligne commentée 'TODO: retirer l'ancienne clé'",
-    "variable d'environnement par défaut factice, non référencée",
-    "fichier secrets/ non utilisé par le vrai code",
-    "constante dans un module leurre (à coupler avec gen_decoys)",
-    "commentaire dans un fichier minifié de production",
-    "clé dans un fichier .env.example non committed",
+    "fake config module (e.g. legacy_credentials.ts left as bait)",
+    "commented line 'TODO: remove the old key'",
+    "unreferenced dummy default environment variable",
+    "unused secrets/ file not read by the real code",
+    "constant inside a decoy module (combine with gen_decoys)",
+    "comment inside a minified production file",
+    "key in an uncommitted .env.example file",
 ]
+
+
+def resolve_shapes(shape: str) -> List[str]:
+    """Turn a shape name, 'mixed', or a comma-separated list into a list of shapes."""
+    if shape == "mixed":
+        return list(MIXED_ORDER)
+    parts = [part.strip() for part in shape.split(",") if part.strip()]
+    unknown = [part for part in parts if part not in SHAPES]
+    if not parts or unknown:
+        known = ", ".join(sorted(SHAPES) + ["mixed"])
+        raise ValueError(f"Unknown honeytoken shape(s): {', '.join(unknown) or shape}. Known shapes: {known}.")
+    return parts
 
 
 def generate_honeytokens(shape: str, count: int, out: str, quiet: bool = False) -> List[Dict]:
     if count < 1 or count > 100:
-        print("[!] --count doit être compris entre 1 et 100.")
+        print("[!] --count must be between 1 and 100.")
+        sys.exit(2)
+
+    try:
+        shapes = resolve_shapes(shape)
+    except ValueError as exc:
+        print(f"[!] {exc}")
         sys.exit(2)
 
     records: List[Dict] = []
@@ -97,15 +119,16 @@ def generate_honeytokens(shape: str, count: int, out: str, quiet: bool = False) 
             if not isinstance(records, list):
                 raise ValueError("manifest is not a list")
         except (ValueError, OSError):
-            print(f"[!] Impossible de réutiliser le manifeste {out}.")
+            print(f"[!] Could not reuse the manifest {out}.")
             sys.exit(3)
 
     start = len(records)
     now = datetime.now(timezone.utc).isoformat()
 
     for i in range(count):
-        raw = SHAPES[shape]()
-        if shape == "aws":
+        chosen = shapes[i % len(shapes)]
+        raw = SHAPES[chosen]()
+        if chosen == "aws":
             token = raw["access_key_id"]
             extra = {"secret_access_key": raw["secret_access_key"]}
         else:
@@ -113,11 +136,11 @@ def generate_honeytokens(shape: str, count: int, out: str, quiet: bool = False) 
             extra = {}
         rec = {
             "id": f"ht-{start + i + 1:04d}",
-            "shape": shape,
+            "shape": chosen,
             "token": token,
             "created_at": now,
             "placement": PLACEMENT_HINTS[(start + i) % len(PLACEMENT_HINTS)],
-            "note": "INERT. N'ouvre aucun accès. Alerte uniquement votre propre listener.",
+            "note": "INERT. Opens no access. Only alerts your own listener.",
         }
         rec.update(extra)
         records.append(rec)
@@ -125,27 +148,27 @@ def generate_honeytokens(shape: str, count: int, out: str, quiet: bool = False) 
     Path(out).write_text(json.dumps(records, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if quiet:
         return records
-    print(f"[+] {count} honeytoken(s) ajouté(s) ; manifeste contient maintenant {len(records)} entrées -> {out}")
-    print("[!] Ces valeurs sont INVALIDES. Elles n'ouvrent aucun accès.")
+    print(f"[+] {count} honeytoken(s) added; manifest now holds {len(records)} entries -> {out}")
+    print("[!] These values are INVALID. They open no access.")
     for rec in records[start:]:
         print(f"    {rec['id']} [{rec['shape']}] {rec['token']}")
-        print(f"        à planter dans : {rec['placement']}")
+        print(f"        plant in: {rec['placement']}")
     print()
-    print("Étapes suivantes :")
-    print("  1. Plantez chaque token à l'emplacement suggéré dans VOTRE build.")
-    print("  2. Hébergez le listener de référence (docs/honeytokens.md) sur votre infrastructure.")
-    print("  3. Gardez ce manifeste PRIVÉ ; il fait le lien token -> emplacement.")
-    print("  4. Ne plantez jamais un token là où votre propre code le lit comme config réelle.")
+    print("Next steps:")
+    print("  1. Plant each token at the suggested location in YOUR build.")
+    print("  2. Host the reference listener (listener/) on your own infrastructure.")
+    print("  3. Keep this manifest PRIVATE; it links each token to its location.")
+    print("  4. Never plant a token where your own code reads it as real config.")
     return records
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="Générer des honeytokens (tripwires).")
+    p = argparse.ArgumentParser(description="Generate honeytokens (tripwires).")
     sub = p.add_subparsers(dest="cmd", required=True)
-    g = sub.add_parser("gen", help="Générer des honeytokens dans un manifeste")
-    g.add_argument("--shape", required=True, choices=sorted(SHAPES))
+    g = sub.add_parser("gen", help="Generate honeytokens into a manifest")
+    g.add_argument("--shape", required=True, help="aws, stripe-like, jwt-like, firebase, azure, gcp, generic, mixed, or a comma-separated list")
     g.add_argument("--count", type=int, default=5)
-    g.add_argument("--out", default="honeytokens.json", help="Chemin du manifeste (privé)")
+    g.add_argument("--out", default="honeytokens.json", help="Path of the private manifest")
     args = p.parse_args()
     if args.cmd == "gen":
         generate_honeytokens(args.shape, args.count, args.out)

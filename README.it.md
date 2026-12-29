@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="Licenza: MIT" src="https://img.shields.io/badge/license-MIT-2367ff?style=flat-square"></a>
   <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-16c9f5?style=flat-square">
   <img alt="Zero dipendenze" src="https://img.shields.io/badge/dependencies-0-0b0e0d?style=flat-square">
-  <img alt="Test: 10 superati" src="https://img.shields.io/badge/tests-10%20passing-2ea043?style=flat-square">
+  <img alt="Test: 17 superati" src="https://img.shields.io/badge/tests-17%20passing-2ea043?style=flat-square">
   <img alt="Piattaforme: 7" src="https://img.shields.io/badge/platforms-7-ff5c35?style=flat-square">
 </p>
 
@@ -25,12 +25,13 @@
 Crea una **copia di lavoro** rafforzata in `shielded/`, senza toccare i sorgenti né i manifest privati, poi la consegna alla tua toolchain e agli offuscatori esterni.
 
 > [!IMPORTANT]
-> Shield **aumenta il costo dell'analisi**. Non rende impossibile il reverse engineering e non esegue gli offuscatori di terze parti al posto tuo. Segreti e logica di valore restano sul server.
+> Shield **aumenta il costo dell'analisi**. Non rende impossibile il reverse engineering. Di default non esegue alcun offuscatore di terze parti; `protect --execute` può lanciare `javascript-obfuscator` al posto tuo se è installato. Segreti e logica di valore restano sul server.
 
 ## Perché Shield Universal
 
 - **I sorgenti restano intatti.** `protect` non modifica mai il progetto sul posto: lo copia in `shielded/` e lavora lì.
 - **Zero dipendenze.** Solo la libreria standard di Python 3.9+. Niente pip install, niente virtualenv, niente lockfile.
+- **Esecuzione opzionale.** Con `--execute` (o `steps.execute`), `protect` lancia `javascript-obfuscator` sui file `.js` della copia quando lo strumento è installato. Niente viene scaricato; per le altre piattaforme il report indica il comando esatto.
 - **Sette target, un solo flusso.** Il rilevamento della piattaforma legge file reali del progetto — oppure la forzi con `--platform`.
 - **Onesto per design.** Default sicuri (`string_encryption` disattivato), report chiaro, limiti espliciti e comando `verify` che cerca perdite e residui.
 - **Gate di proprietà.** `protect` rifiuta di partire senza `--i-own-this-code`.
@@ -50,10 +51,14 @@ python ~/tools/shield-universal/shield.py detect .
 # 3. Prepara la copia rafforzata, poi controllala
 python ~/tools/shield-universal/shield.py protect --project . --i-own-this-code
 python ~/tools/shield-universal/shield.py verify ./shielded
+
+# Opzionale: lanciare javascript-obfuscator anche sui file .js della copia
+python ~/tools/shield-universal/shield.py protect --project . --i-own-this-code --execute
 ```
 
 Su Windows sostituisci `~/tools` con un percorso locale; il resto dei comandi è identico.
 Senza `--i-own-this-code`, `protect` rifiuta di partire. L'output è sempre una sottocartella del progetto (`shielded/` di default).
+`--execute` non installa e non scarica nulla: Shield cerca `javascript-obfuscator` nel `PATH` o nel `node_modules/.bin` del progetto, e il report indica il comando per le altre piattaforme.
 
 ## Cosa fa `protect`
 
@@ -64,15 +69,16 @@ Senza `--i-own-this-code`, `protect` rifiuta di partire. L'output è sempre una 
 | 3 | **Pulizia** | Rimuove dalla copia `*.map`, `*.pdb`, `*.mdb`, `*.ids` e i bundle `*.dSYM`. |
 | 4 | **Letterali sensibili** *(opzionale)* | Disattivato di default. Con `string_encryption`, individua alcuni formati di segreto (Stripe, AWS, Firebase) nei sorgenti JS/TS e li sostituisce con `shieldDec("…")`; genera uno snippet di decifratura. Gli URL pubblici non vengono mai riscritti. |
 | 5 | **Esche** | Genera moduli inerti e interdipendenti in `shielded/shield_decoys/`: TS/JS, Kotlin, Swift, C#, C++, Go, Rust, Python o generici. Referenziali da un vero entry point per farli sopravvivere alla build. |
-| 6 | **Honeytoken** | Inserisce credenziali fittizie non valide nella copia. Il loro manifest `honeytokens.json` resta nella radice del progetto, mai in `shielded/`. |
+| 6 | **Honeytoken** | Inserisce credenziali fittizie non valide nella copia, mescolando le forme per default (AWS, Stripe-like, JWT-like, Firebase, Azure, GCP, generica). Il loro manifest `honeytokens.json` resta nella radice del progetto, mai in `shielded/`. |
 | 7 | **Runtime, identità e report** | Scrive helper opzionali anti-debug/integrità (`shield_protection.*`), una costante di identità di build (`shield_build_identity.*`), copia la configurazione dell'offuscatore esterno, registra il watermark in `watermark-builds.json` e scrive `shield-report.md` con i passi manuali rimanenti. |
+| 8 | **Esecuzione esterna** *(opzionale)* | Con `--execute` o `steps.execute`, lancia `javascript-obfuscator` sui file `.js` della copia quando è installato. Per le altre piattaforme il report elenca il comando da eseguire. |
 
 ## Piattaforme supportate
 
 | Piattaforma | Rilevata da | Cosa prepara Shield | Passo esterno | Stato |
 |---|---|---|---|---|
-| **Web** | `package.json`, file JS/TS | Copia pulita, esche TS/JS, sostituzione mirata dei segreti, `javascript-obfuscator.json`, helper runtime | `javascript-obfuscator` | Pronto |
-| **Electron** | `electron` in `package.json` | Come Web, rilevato dalle dipendenze | `javascript-obfuscator` + firma | Pronto |
+| **Web** | `package.json`, file JS/TS | Copia pulita, esche TS/JS, sostituzione mirata dei segreti, `javascript-obfuscator.json`, helper runtime | `javascript-obfuscator` (o `--execute`) | Pronto |
+| **Electron** | `electron` in `package.json` | Come Web, rilevato dalle dipendenze | `javascript-obfuscator` (o `--execute`) + firma | Pronto |
 | **Android** | `build.gradle`, `AndroidManifest.xml` (progetti annidati inclusi) | Esche Kotlin, `ShieldEnvironment.kt`, regole R8/ProGuard | R8 / ProGuard in Gradle | Pronto |
 | **iOS / macOS** | `*.xcodeproj`, `Package.swift` | Esche Swift, `ShieldEnvironment.swift`, pulizia dSYM | Stripping Xcode, dSYM privati | Pronto |
 | **.NET** | `*.csproj`, `*.sln` | Esche C#, `ShieldEnvironment.cs`, punto di partenza `confuserex2.crproj` | ConfuserEx2 sull'assembly pubblicata | Pronto |
@@ -80,7 +86,7 @@ Senza `--i-own-this-code`, `protect` rifiuta di partire. L'output è sempre una 
 | **Installer** | `*.iss`, `*.wixproj` | Copia preparata, esche, helper e report di integrazione | Firma del tuo MSI / DMG / deb / rpm | Pronto |
 
 > [!NOTE]
-> Shield **non avvia alcun offuscatore esterno**. Le configurazioni in `configs/` sono punti di partenza da adattare alla tua build, non ricette garantite. Le note per piattaforma sono in [`docs/platforms/`](docs/platforms/) (in francese).
+> Di default Shield **non avvia alcun offuscatore esterno**; `--execute` copre solo `javascript-obfuscator` per Web/Electron. Le configurazioni in `configs/` sono punti di partenza da adattare alla tua build, non ricette garantite. Le note per piattaforma sono in [`docs/platforms/`](docs/platforms/) (in francese).
 
 ## Riferimento CLI
 
@@ -88,11 +94,11 @@ Senza `--i-own-this-code`, `protect` rifiuta di partire. L'output è sempre una 
 |---|---|
 | `shield.py init [--force]` | Crea `shield.config.json` nella cartella corrente. |
 | `shield.py detect [PERCORSO]` | Rileva la o le piattaforme del progetto. |
-| `shield.py protect --config FILE --project PERCORSO --i-own-this-code [--platform …]` | Costruisce la copia rafforzata. Piattaforme: `auto`, `web`, `android`, `ios`, `dotnet`, `electron`, `native`, `installer`. |
+| `shield.py protect --config FILE --project PERCORSO --i-own-this-code [--platform …] [--execute]` | Costruisce la copia rafforzata. Piattaforme: `auto`, `web`, `android`, `ios`, `dotnet`, `electron`, `native`, `installer`. `--execute` lancia anche `javascript-obfuscator` se installato. |
 | `shield.py verify PERCORSO` | Controllo strutturale di una copia preparata: perdite di manifest privati, file dello strumento, placeholder `ENCRYPTED(` non risolti, report mancante. |
 | `shield.py encrypt --lang LANG --string S [--file F]` | Stampa stringhe cifrate e uno snippet di decifratura. Linguaggi: `js`, `ts`, `python`, `java`, `kotlin`, `swift`, `csharp`, `cpp`, `go`, `rust`. |
 | `shield.py decoys --lang LANG --count N --out DIR [--seed S]` | Genera moduli esca in una cartella vuota. |
-| `shield.py honeytokens --shape FORMA --count N [--out FILE]` | Genera honeytoken non validi. Forme: `aws`, `stripe-like`, `jwt-like`, `generic`, `firebase`, `azure`, `gcp`. |
+| `shield.py honeytokens --shape FORMA --count N [--out FILE]` | Genera honeytoken non validi. Forme: `aws`, `stripe-like`, `jwt-like`, `generic`, `firebase`, `azure`, `gcp`, `mixed`, o un elenco separato da virgole. |
 
 ## Configurazione
 
@@ -106,6 +112,7 @@ Senza `--i-own-this-code`, `protect` rifiuta di partire. L'output è sempre una 
   "seed": 7,
   "decoy_count": 12,
   "honeytoken_count": 5,
+  "honeytoken_shape": "mixed",
   "watermark_id": null,
   "steps": {
     "server_side_audit": true,
@@ -117,7 +124,8 @@ Senza `--i-own-this-code`, `protect` rifiuta di partire. L'output è sempre una 
     "anti_tamper": true,
     "anti_debug": true,
     "watermark": true,
-    "integrity_check": true
+    "integrity_check": true,
+    "execute": false
   }
 }
 ```
@@ -129,6 +137,8 @@ Senza `--i-own-this-code`, `protect` rifiuta di partire. L'output è sempre una 
 | `clean` | Ricrea la cartella di output a ogni esecuzione. |
 | `string_encryption` | Disattivato di default. La chiave viaggia con il codice: offuscamento, non una cassaforte. |
 | `decoy_count` / `honeytoken_count` | Numero di moduli esca e di token inseriti. |
+| `honeytoken_shape` | Forma/e usata/e da `protect`: un nome, un elenco separato da virgole, o `mixed` (default, cicla su tutte le forme). |
+| `execute` | Sotto `steps`. Disattivato di default. Lancia `javascript-obfuscator` sui file `.js` della copia se installato. |
 | `steps.*` | Attiva o disattiva singoli passi. |
 
 ## Verifica e test
@@ -138,7 +148,7 @@ python ~/tools/shield-universal/shield.py verify ./shielded
 python -m unittest discover -s tests
 ```
 
-`verify` è un controllo strutturale; **non sostituisce mai compilazione o test funzionali**. La suite copre progetti Android annidati, isolamento e pulizia dell'output, preservazione degli URL pubblici, sostituzione dei segreti, rilevamento Electron e nativo, i generatori delle sette piattaforme, il rilevamento di perdite e il listener degli honeytoken.
+`verify` è un controllo strutturale; **non sostituisce mai compilazione o test funzionali**. La suite copre progetti Android annidati, isolamento e pulizia dell'output, preservazione degli URL pubblici, sostituzione dei segreti, rilevamento Electron e nativo, i generatori delle sette piattaforme, le config degli offuscatori copiate, le forme miste di honeytoken, l'esecuzione esterna opzionale con un finto `javascript-obfuscator`, il rilevamento di perdite, la CLI end-to-end e il listener degli honeytoken.
 
 Il workflow GitHub in [`.github/workflows/tests.yml`](.github/workflows/tests.yml) esegue la suite su Linux (Python 3.9, 3.12, 3.14) e Windows (Python 3.12).
 
@@ -150,6 +160,7 @@ shield-universal/
 ├── core/
 │   ├── detector.py           # Rilevamento piattaforma (ricorsivo, profondità limitata)
 │   ├── protector.py          # Orchestrazione, report, verify_output
+│   ├── executor.py           # Esecuzione opzionale di javascript-obfuscator (--execute)
 │   ├── decoys.py             # Generatori di esche multi-linguaggio
 │   ├── string_encryptor.py   # Snippet XOR (10 linguaggi)
 │   ├── honeytokens.py        # Generatore di credenziali non valide
@@ -175,7 +186,7 @@ shield-universal/
 - **Listener honeytoken** — [`listener/`](listener/README.md): server HTTP in libreria standard con dashboard protetta da token admin. `POST /api/hit` accetta fino a 16 KiB, è limitato a una richiesta al secondo per IP e salva solo un hash SHA-256 del token segnalato più metadati. Le segnalazioni non sono autenticate e sono falsificabili: sono segnali, mai motivi di ban automatico.
 - **SDK client** — [`client-sdk/`](client-sdk/): piccoli helper Python e JavaScript per segnalare l'uso di honeytoken e segnali d'ambiente dal tuo codice.
 - **Modelli CI** — [`ci/`](ci/): workflow di partenza per preparare una copia rafforzata in CI e archiviare solo `shielded/`.
-- **Config di partenza** — [`configs/`](configs/): `javascript-obfuscator.json`, `proguard-rules.pro`, `confuserex2.crproj`.
+- **Config di partenza** — [`configs/`](configs/): `javascript-obfuscator.json`, `proguard-rules.pro`, `confuserex2.crproj`, incluse nel pacchetto.
 
 ## Limiti e modello di minaccia
 

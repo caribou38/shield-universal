@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Optional execution of external obfuscators on the prepared copy.
+
+Shield stays dependency-free: tools are looked up on PATH (or in the project's
+node_modules/.bin) and started with subprocess. Nothing is downloaded. When a
+tool is missing, the copy is still prepared and the report tells the user which
+command to run.
+"""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import List, Optional
+
+OBFUSCATABLE_SUFFIXES = {".js", ".cjs", ".mjs"}
+JS_CONFIG = "javascript-obfuscator.json"
+TIMEOUT_SECONDS = 300
+TEMP_SUFFIX = ".shield-obf.js"
+
+# Commands shown when Shield cannot run the external step automatically.
+MANUAL_COMMANDS = {
+    "web": "javascript-obfuscator <bundle.js> --output <bundle.js> --config javascript-obfuscator.json",
+    "electron": "javascript-obfuscator <bundle.js> --output <bundle.js> --config javascript-obfuscator.json",
+    "android": "./gradlew assembleRelease  (R8 / ProGuard with proguard-rules.pro)",
+    "ios": "Xcode release build with symbol stripping, then archive the dSYM privately",
+    "dotnet": "Confuser.CLI -n confuserex2.crproj  (ConfuserEx2 on the published assembly)",
+    "native": "clang -mllvm -fla ... (O-LLVM) or tigress, then strip --strip-all",
+    "installer": "Sign the final MSI / DMG / deb / rpm",
+}
+
+
+def _find_js_obfuscator(project_root: Optional[Path]) -> Optional[List[str]]:
+    """Locate javascript-obfuscator on PATH or in the project's node_modules/.bin."""
+    exe = shutil.which("javascript-obfuscator")
+    if exe:
+        return [exe]
+    if project_root is not None:
+        bin_dir = Path(project_root) / "node_modules" / ".bin"
+        for name in ("javascript-obfuscator", "javascript-obfuscator.cmd", "javascript-obfuscator.bat"):
+            candidate = bin_dir / name
+            if candidate.is_file():
+                return [str(candidate)]
+    return None
+
+
+def _js_targets(output: Path) -> List[Path]:
+    return sorted(
+        path for path in output.rglob("*")
+        if path.is_file() and path.suffix in OBFUSCATABLE_SUFFIXES and "node_modules" not in path.parts
+    )
+
+
+def execute_obfuscator(platform: str, output: Path, project_root: Optional[Path] = None) -> dict:
+    """Try to run the external obfuscator for `platform` on the prepared copy.
+
+    Returns a result dict with a status:
+      - "executed": the tool ran on at least one file;
+      - "skipped": the tool exists but there was nothing to process;
+      - "unavailable": no tool was found, nothing was run;
+      - "failed": the tool was found but every file failed;
+      - "manual": Shield has no automatic runner for this platform.
+    """
+    output = Path(output)
+    command_hint = MANUAL_COMMANDS.get(platform, "See docs/platforms/ for the external step.")
+
+    if platform not in ("web", "electron"):
+        return {
+            "status": "manual",
+            "tool": None,
+            "processed": [],
+            "failed": [],
+            "message": f"No automatic external runner for {platform}; step left to your toolchain.",
+            "command": command_hint,
+        }
+
+    tool = _find_js_obfuscator(project_root)
+    if tool is None:
+        return {
+            "status": "unavailable",
+            "tool": "javascript-obfuscator",
+            "processed": [],
+            "failed": [],
+            "message": "javascript-obfuscator not found on PATH or in node_modules/.bin; nothing was executed.",
+            "command": "npm i -D javascript-obfuscator, then rerun protect --execute (or run: " + command_hint + ")",
+        }
+
+    targets = _js_targets(output)
+    if not targets:
+        return {
+            "status": "skipped",
+            "tool": "javascript-obfuscator",
+            "processed": [],
+            "failed": [],
+            "message": "No .js file in the copy to obfuscate (compile TypeScript first).",
+            "command": command_hint,
+        }
+
+    config = output / JS_CONFIG
+    processed: List[str] = []
+    failed: List[str] = []
+    for target in targets:
+        rel = target.relative_to(output).as_posix()
+        temp = target.with_name(target.stem + TEMP_SUFFIX)
+        cmd = list(tool) + [str(target), "--output", str(temp)]
+        if config.is_file():
+            cmd += ["--config", str(config)]
+        try:
+            completed = subprocess.run(
+                cmd, cwd=str(output), capture_output=True, text=True, timeout=TIMEOUT_SECONDS
+            )
+            if completed.returncode != 0 or not temp.is_file():
+                detail = (completed.stderr or completed.stdout or "").strip().splitlines()
+                failed.append(f"{rel}: " + (detail[-1] if detail else f"exit code {completed.returncode}"))
+                if temp.exists():
+                    temp.unlink()
+                continue
+            os.replace(temp, target)
+            processed.append(rel)
+        except (OSError, subprocess.SubprocessError) as exc:
+            failed.append(f"{rel}: {exc}")
+            if temp.exists():
+                temp.unlink()
+
+    if processed:
+        message = f"javascript-obfuscator ran on {len(processed)} file(s) ({len(failed)} failed)."
+        status = "executed"
+    else:
+        message = f"javascript-obfuscator failed on {len(failed)} file(s); see the report."
+        status = "failed"
+    return {
+        "status": status,
+        "tool": "javascript-obfuscator",
+        "processed": processed,
+        "failed": failed,
+        "message": message,
+        "command": command_hint if not processed else None,
+    }
+
+
+def execution_report_lines(result: Optional[dict]) -> List[str]:
+    """Render an execution result as human-readable lines for shield-report.md and the CLI."""
+    if result is None:
+        return ["External obfuscator: not requested (step [8/8] skipped)."]
+    lines = [f"External obfuscator: {result['message']}"]
+    if result.get("processed"):
+        lines.append("  Obfuscated files: " + ", ".join(result["processed"]))
+    if result.get("failed"):
+        lines.append("  Failures: " + "; ".join(result["failed"]))
+    if result.get("command"):
+        lines.append("  Command: " + result["command"])
+    return lines
